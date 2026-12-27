@@ -8,10 +8,11 @@ const cents = s => { s = String(s).trim().replace(/^R\s*/i, '').replace(/\s/g, '
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
 // All money is held in whole cents.
-let items = load('items', null) || (window.DEFAULT_ITEMS || []).map(([name, price]) => ({ id: 'd-' + name, name, price: Math.round(price * 100) }));
+let items = load('items', null) || (window.DEFAULT_ITEMS || []).map(([name, price, cat]) => ({ id: 'd-' + name, name, cat, price: Math.round(price * 100) }));
 let cart = load('cart', {});               // item id -> quantity
 let sales = load('sales', []);             // {t, total, cash, lines:[{name, price, qty}]}
-let undoFn = null, toastTimer;
+let undoFn = null, toastTimer, tab = 'All';
+const CATS = ['Drinks', 'Smokes', 'Food', 'Sweets', 'Home'];
 
 const cartLines = () => Object.entries(cart).map(([id, qty]) => ({ item: items.find(i => i.id === id), qty })).filter(l => l.item);
 const total = () => cartLines().reduce((s, l) => s + l.item.price * l.qty, 0);
@@ -26,14 +27,15 @@ $('undo').onclick = () => { const f = undoFn; $('toast').hidden = true; if (f) f
 
 function renderGrid() {
   const q = $('search').value.trim().toLowerCase();
-  const shown = items.filter(i => i.name.toLowerCase().includes(q));
+  const shown = items.filter(i => q ? i.name.toLowerCase().includes(q) : tab === 'All' || i.cat === tab); // search looks in every category
+  for (const b of $('tabs').children) b.setAttribute('aria-pressed', !q && b.textContent === tab);
   $('grid').replaceChildren(...shown.map(i => {
     const b = el('button', 'item'); b.dataset.id = i.id;
     b.append(el('span', '', i.name), el('b', '', rand(i.price)));
     return b;
   }));
   $('empty').hidden = items.length > 0;
-  $('search').hidden = items.length < 10;
+  $('finder').hidden = !items.length;
   $('noMatch').hidden = !items.length || shown.length > 0;
   renderCart();
 }
@@ -83,7 +85,13 @@ $('grid').onclick = e => {
   change(b.dataset.id, 1);
   $('lines').lastElementChild?.scrollIntoView({ block: 'nearest' });
 };
-$('search').oninput = renderGrid;
+$('search').oninput = () => { renderGrid(); $('shop').scrollTop = 0; };
+$('search').onfocus = () => $('search').select();
+for (const c of ['All', ...CATS]) {
+  const b = el('button', '', c);
+  b.onclick = () => { tab = c; $('search').value = ''; renderGrid(); $('shop').scrollTop = 0; };
+  $('tabs').append(b);
+}
 $('cash').oninput = renderChange;
 $('cash').onkeydown = e => { if (e.key === 'Enter' && !$('done').disabled) $('done').click(); };
 $('bar').onclick = () => document.body.classList.add('paying');
@@ -152,11 +160,13 @@ $('openSales').onclick = () => { renderSales(); $('salesDlg').showModal(); };
 function addRow(i = {}) {
   const r = el('div', 'row'), n = el('input', 'name'), p = el('input', 'price'), x = el('button', '', '×');
   r.dataset.id = i.id || newId();
+  const c = el('select', 'cat'); c.setAttribute('aria-label', 'Category');
+  c.append(...CATS.map(x => new Option(x, x))); c.value = i.cat || (tab === 'All' ? 'Home' : tab);
   n.value = i.name || ''; n.placeholder = 'Item'; n.setAttribute('aria-label', 'Item name');
   p.value = i.price != null ? (i.price / 100).toFixed(2) : ''; p.placeholder = '0.00'; p.inputMode = 'decimal'; p.setAttribute('aria-label', 'Price in rand');
   x.setAttribute('aria-label', 'Delete item'); x.onclick = () => r.remove();
   p.onkeydown = e => { if (e.key === 'Enter') addRow().focus(); };
-  r.append(n, p, x); $('rows').append(r); return n;
+  r.append(n, c, p, x); $('rows').append(r); return n;
 }
 function openPrices() {
   $('rows').replaceChildren(); items.forEach(addRow); if (!items.length) addRow();
@@ -201,7 +211,7 @@ $('savePrices').onclick = () => {
     if (!name && !p.value.trim()) continue;
     if (!name) { n.classList.add('bad'); bad ??= n; }
     if (!(price > 0)) { p.classList.add('bad'); bad ??= p; }
-    next.push({ id: r.dataset.id, name, price });
+    next.push({ id: r.dataset.id, name, price, cat: r.querySelector('.cat').value });
   }
   if (bad) { $('pMsg').textContent = 'Fill in the boxes marked red.'; bad.focus(); return; }
   if (!save('items', next)) return;

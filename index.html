@@ -19,14 +19,17 @@
 
 <main>
   <section id="shop" aria-label="Items">
-    <input id="search" type="search" placeholder="Find an item" aria-label="Find an item" autocomplete="off">
+    <div id="finder">
+      <input id="search" type="search" placeholder="Find an item" aria-label="Find an item" autocomplete="off">
+      <div id="tabs" role="group" aria-label="Categories"></div>
+    </div>
     <div id="grid"></div>
     <div id="empty">
       <h2>No items yet</h2>
       <p>Add your items and prices, then tap them here to sell.</p>
       <button class="primary" id="emptyAdd">Add items</button>
     </div>
-    <p id="noMatch" hidden>No item matches that.</p>
+    <p id="noMatch" hidden>Nothing here.</p>
   </section>
 
   <aside id="sale" aria-label="Current sale">
