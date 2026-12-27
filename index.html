@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tuck Shop Till</title>
+<meta name="theme-color" content="#17233d">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Tuck Shop</h1>
+  <button id="openSales" class="ghost">Today <b id="todayTotal">R0.00</b></button>
+  <button id="openPrices" class="ghost">Prices</button>
+</header>
+
+<main>
+  <section id="shop" aria-label="Items">
+    <input id="search" type="search" placeholder="Find an item" aria-label="Find an item" autocomplete="off">
+    <div id="grid"></div>
+    <div id="empty">
+      <h2>No items yet</h2>
+      <p>Add your items and prices, then tap them here to sell.</p>
+      <button class="primary" id="emptyAdd">Add items</button>
+    </div>
+    <p id="noMatch" hidden>No item matches that.</p>
+  </section>
+
+  <aside id="sale" aria-label="Current sale">
+    <div class="saleHead">
+      <h2>Current sale</h2>
+      <button id="clear" class="text">Clear</button>
+      <button id="closeSale" class="text">Back to items</button>
+    </div>
+    <ul id="lines"></ul>
+    <p id="noLines">Tap an item to start.</p>
+    <div class="pay">
+      <div class="totalRow"><span>Total</span><strong id="total">R0.00</strong></div>
+      <div class="cashRow">
+        <label for="cash">Cash given</label>
+        <input id="cash" inputmode="decimal" placeholder="0.00" autocomplete="off">
+      </div>
+      <div class="notes" id="notes"></div>
+      <div class="changeRow" id="changeRow"><span id="changeLabel">Change</span><strong id="change">R0.00</strong></div>
+      <button id="done" class="primary big">Done, next customer</button>
+    </div>
+  </aside>
+</main>
+
+<button id="bar" hidden><span id="barCount"></span><strong id="barTotal"></strong><span class="go">Pay</span></button>
+
+<dialog id="pricesDlg" aria-labelledby="pTitle">
+  <div class="dlgHead"><h2 id="pTitle">Items and prices</h2><button class="text" data-close>Cancel</button></div>
+  <div class="dlgBody">
+    <div id="rows"></div>
+    <button id="addRow" class="secondary">Add an item</button>
+    <details id="pasteBox">
+      <summary>Paste a whole list</summary>
+      <p>One item per line with its price at the end. Items with the same name get the new price.</p>
+      <textarea id="paste" rows="6" aria-label="Price list" placeholder="Item name 12.50&#10;Another item R8&#10;Sweets 50c"></textarea>
+      <button id="readPaste" class="secondary">Add this list</button>
+      <button id="copyList" class="text">Copy my list</button>
+    </details>
+    <p id="pMsg" role="status"></p>
+  </div>
+  <div class="dlgFoot"><button id="savePrices" class="primary big">Save prices</button></div>
+</dialog>
+
+<dialog id="salesDlg" aria-labelledby="sTitle">
+  <div class="dlgHead"><h2 id="sTitle">Today's sales</h2><button class="text" data-close>Close</button></div>
+  <div class="dlgBody" id="salesBody"></div>
+</dialog>
+
+<div id="toast" role="status" hidden><span id="toastMsg"></span><button id="undo">Undo</button></div>
+<script src="items.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
