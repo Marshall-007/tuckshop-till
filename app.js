@@ -127,11 +127,18 @@ $('done').onclick = () => {
 // ---- Sales ----
 const todays = () => sales.filter(s => dayKey(s.t) === dayKey(Date.now()));
 function renderToday() { $('todayTotal').textContent = rand(todays().reduce((s, x) => s + x.total, 0)); }
-function renderSales() {
-  const list = todays(), body = $('salesBody'), sum = el('div', 'sum');
+const dayName = t => new Date(t).toLocaleDateString('en-ZA', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+// Shows one day in full. Without a day it shows today, with every earlier day listed below.
+function renderSales(day) {
+  const now = dayKey(Date.now()), key = day || now, isToday = key === now;
+  const list = sales.filter(s => dayKey(s.t) === key), body = $('salesBody'), sum = el('div', 'sum');
+  $('sTitle').textContent = isToday ? "Today's sales" : 'Sales history';
+  body.replaceChildren(); body.scrollTop = 0;
+  if (!isToday) { const b = el('button', 'secondary', 'Back to today'); b.onclick = () => renderSales(); body.append(b); }
+  body.append(el('p', 'dayName', dayName(new Date(key))));
   sum.append(el('span', '', list.length + (list.length === 1 ? ' sale' : ' sales')), el('strong', '', rand(list.reduce((s, x) => s + x.total, 0))));
-  body.replaceChildren(sum);
-  const rec = (main, small, right) => { const r = el('div', 'rec'), s = el('span', '', main); if (small) s.append(el('small', '', small)); r.append(s, el('b', '', right)); return r; };
+  body.append(sum);
+  const rec = (main, small, right, tag = 'div') => { const r = el(tag, 'rec'), s = el('span', '', main); if (small) s.append(el('small', '', small)); r.append(s, el('b', '', right)); return r; };
   if (list.length) {
     const sold = {};
     for (const s of list) for (const l of s.lines) { const x = sold[l.name] ??= { q: 0, c: 0 }; x.q += l.qty; x.c += l.qty * l.price; }
@@ -142,16 +149,19 @@ function renderSales() {
       const time = new Date(s.t).toLocaleTimeString('en-ZA', { hour: '2-digit', minute: '2-digit' });
       const r = rec(time, s.lines.map(l => l.qty + ' × ' + l.name).join(', '), rand(s.total));
       const b = el('button', 'text', 'Remove'); b.setAttribute('aria-label', 'Remove sale at ' + time);
-      b.onclick = () => { if (b.dataset.sure) { sales = sales.filter(x => x !== s); save('sales', sales); renderToday(); renderSales(); } else { b.dataset.sure = 1; b.textContent = 'Sure?'; b.style.color = 'var(--red)'; } };
+      b.onclick = () => { if (b.dataset.sure) { sales = sales.filter(x => x !== s); save('sales', sales); renderToday(); renderSales(day); } else { b.dataset.sure = 1; b.textContent = 'Sure?'; b.style.color = 'var(--red)'; } };
       r.append(b); body.append(r);
     }
   }
+  if (!isToday) return;
   const days = {};
-  for (const s of sales) if (dayKey(s.t) !== dayKey(Date.now())) (days[dayKey(s.t)] ??= { t: s.t, c: 0, n: 0 }), days[dayKey(s.t)].c += s.total, days[dayKey(s.t)].n++;
-  const past = Object.values(days).sort((a, b) => b.t - a.t).slice(0, 30);
-  if (past.length) {
-    body.append(el('h3', '', 'Previous days'));
-    for (const d of past) body.append(rec(new Date(d.t).toLocaleDateString('en-ZA', { weekday: 'long', day: 'numeric', month: 'long' }), '', rand(d.c)));
+  for (const s of sales) { const k = dayKey(s.t); if (k !== now) { const d = days[k] ??= { t: s.t, c: 0, n: 0 }; d.c += s.total; d.n++; } }
+  const past = Object.entries(days).sort((a, b) => b[1].t - a[1].t);
+  body.append(el('h3', '', 'Previous days'));
+  if (!past.length) body.append(el('p', 'quiet', 'Each day is kept here once it ends.'));
+  for (const [k, d] of past) {
+    const r = rec(dayName(d.t), d.n + (d.n === 1 ? ' sale' : ' sales'), rand(d.c), 'button');
+    r.classList.add('day'); r.append(el('i', '', 'View')); r.onclick = () => renderSales(k); body.append(r);
   }
 }
 $('openSales').onclick = () => { renderSales(); $('salesDlg').showModal(); };
@@ -260,5 +270,6 @@ $('copyList').onclick = async () => {
 document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
 document.addEventListener('visibilitychange', () => { if (!document.hidden) renderToday(); });
 renderGrid(); renderToday();
+setInterval(renderToday, 20000); // the day rolls over at midnight even if the till stays open
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});

@@ -117,3 +117,8 @@ textarea,.form input,.form select{font:inherit;color:inherit;width:100%;border:1
 }
 @media(max-height:620px) and (min-width:700px){.pay{gap:6px;padding-top:8px}.totalRow strong{font-size:28px}.big{min-height:46px}}
 @media(max-height:480px){#sale{overflow-y:auto}#lines{flex:none;overflow:visible}}
+.dayName{font-weight:600;margin-bottom:4px}
+.secondary+.dayName{margin-top:14px}
+.quiet{color:var(--soft)}
+.day{width:100%;text-align:left;border-radius:0;min-height:60px}
+.day i{font-style:normal;font-weight:600;color:var(--soft)}
