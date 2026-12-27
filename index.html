@@ -56,20 +56,34 @@
 <button id="bar" hidden><span id="barCount"></span><strong id="barTotal"></strong><span class="go">Pay</span></button>
 
 <dialog id="pricesDlg" aria-labelledby="pTitle">
-  <div class="dlgHead"><h2 id="pTitle">Items and prices</h2><button class="text" data-close>Cancel</button></div>
-  <div class="dlgBody">
-    <div id="rows"></div>
-    <button id="addRow" class="secondary">Add an item</button>
-    <details id="pasteBox">
-      <summary>Paste a whole list</summary>
-      <p>One item per line with its price at the end. Items with the same name get the new price.</p>
-      <textarea id="paste" rows="6" aria-label="Price list" placeholder="Item name 12.50&#10;Another item R8&#10;Sweets 50c"></textarea>
-      <button id="readPaste" class="secondary">Add this list</button>
-      <button id="copyList" class="text">Copy my list</button>
-    </details>
-    <p id="pMsg" role="status"></p>
+  <div class="dlgHead"><h2 id="pTitle">Items and prices</h2><button class="text" id="pBack" hidden>Back</button><button class="text" id="pClose" data-close>Close</button></div>
+  <div id="pList" class="view">
+    <div class="pTools">
+      <input id="pSearch" type="search" placeholder="Find an item to edit" aria-label="Find an item to edit" autocomplete="off">
+      <div class="two"><button id="addItem" class="primary">Add an item</button><button id="openPaste" class="secondary">Paste a list</button></div>
+      <div id="pMsg" role="status" hidden><span></span><button id="pUndo">Undo</button></div>
+    </div>
+    <div class="dlgBody"><div id="cards"></div><p id="pNone" hidden></p></div>
   </div>
-  <div class="dlgFoot"><button id="savePrices" class="primary big">Save prices</button></div>
+  <form id="pEdit" class="view" hidden novalidate>
+    <div class="dlgBody form">
+      <div id="now"><span id="nowName"></span><b id="nowPrice"></b></div>
+      <label>Item name<input id="fName" autocomplete="off"></label>
+      <label>Price in rand<input id="fPrice" inputmode="decimal" placeholder="0.00" autocomplete="off"></label>
+      <label>Category<select id="fCat"></select></label>
+      <p class="err" id="fErr" role="alert"></p>
+    </div>
+    <div class="dlgFoot"><button type="submit" class="primary big" id="fSave">Save item</button><button type="button" id="fDelete">Delete this item</button></div>
+  </form>
+  <div id="pPaste" class="view" hidden>
+    <div class="dlgBody form">
+      <p>One item per line with its price at the end. Items with the same name get the new price. New items go under Home.</p>
+      <textarea id="paste" rows="8" aria-label="Price list" placeholder="Item name 12.50&#10;Another item R8&#10;Sweets 50c"></textarea>
+      <button id="copyList" class="text">Copy my current list</button>
+      <p class="err" id="pasteErr" role="status"></p>
+    </div>
+    <div class="dlgFoot"><button id="readPaste" class="primary big">Save this list</button></div>
+  </div>
 </dialog>
 
 <dialog id="salesDlg" aria-labelledby="sTitle">

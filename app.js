@@ -157,24 +157,79 @@ function renderSales() {
 $('openSales').onclick = () => { renderSales(); $('salesDlg').showModal(); };
 
 // ---- Prices ----
-function addRow(i = {}) {
-  const r = el('div', 'row'), n = el('input', 'name'), p = el('input', 'price'), x = el('button', '', '×');
-  r.dataset.id = i.id || newId();
-  const c = el('select', 'cat'); c.setAttribute('aria-label', 'Category');
-  c.append(...CATS.map(x => new Option(x, x))); c.value = i.cat || (tab === 'All' ? 'Home' : tab);
-  n.value = i.name || ''; n.placeholder = 'Item'; n.setAttribute('aria-label', 'Item name');
-  p.value = i.price != null ? (i.price / 100).toFixed(2) : ''; p.placeholder = '0.00'; p.inputMode = 'decimal'; p.setAttribute('aria-label', 'Price in rand');
-  x.setAttribute('aria-label', 'Delete item'); x.onclick = () => r.remove();
-  p.onkeydown = e => { if (e.key === 'Enter') addRow().focus(); };
-  r.append(n, c, p, x); $('rows').append(r); return n;
+let editing = null; // id of the item being edited, or null for a new one
+$('fCat').append(...CATS.map(c => new Option(c, c)));
+
+function showView(id, title) {
+  for (const v of ['pList', 'pEdit', 'pPaste']) $(v).hidden = v !== id;
+  $('pTitle').textContent = title;
+  $('pBack').hidden = id === 'pList'; $('pClose').hidden = id !== 'pList';
 }
-function openPrices() {
-  $('rows').replaceChildren(); items.forEach(addRow); if (!items.length) addRow();
-  $('pMsg').textContent = ''; $('paste').value = ''; $('pasteBox').open = !items.length;
-  $('pricesDlg').showModal();
+const showList = () => { showView('pList', 'Items and prices'); renderCards(); };
+
+function renderCards() {
+  const q = $('pSearch').value.trim().toLowerCase();
+  const shown = items.filter(i => i.name.toLowerCase().includes(q)).sort((a, b) => a.name.localeCompare(b.name));
+  $('cards').replaceChildren(...shown.map(i => {
+    const b = el('button', 'card'), t = el('span', '', i.name);
+    t.append(el('small', '', i.cat || 'Home'));
+    b.setAttribute('aria-label', 'Edit ' + i.name + ', ' + rand(i.price));
+    b.append(t, el('b', '', rand(i.price)), el('i', '', 'Edit'));
+    b.onclick = () => openEdit(i);
+    return b;
+  }));
+  $('pNone').hidden = shown.length > 0;
+  $('pNone').textContent = items.length ? 'No item matches that. Tap Add an item to create it.' : 'No items yet. Tap Add an item to start.';
 }
+
+function openEdit(i) {
+  editing = i ? i.id : null;
+  $('now').hidden = $('fDelete').hidden = !i;
+  if (i) { $('nowName').textContent = i.name; $('nowPrice').textContent = 'Now ' + rand(i.price); }
+  $('fName').value = i ? i.name : (items.some(x => x.name.toLowerCase().includes($('pSearch').value.trim().toLowerCase())) ? '' : $('pSearch').value.trim());
+  $('fPrice').value = i ? (i.price / 100).toFixed(2) : '';
+  $('fCat').value = i?.cat || (tab === 'All' ? 'Home' : tab);
+  $('fErr').textContent = '';
+  showView('pEdit', i ? 'Edit item' : 'Add an item');
+  if (i) { $('fPrice').focus(); $('fPrice').select(); } else ($('fName').value ? $('fPrice') : $('fName')).focus();
+}
+
+// Saves a new list straight away and offers Undo.
+function saveItems(next, msg) {
+  if (!save('items', next)) return false;
+  const before = items, cartBefore = { ...cart };
+  items = next;
+  for (const id of Object.keys(cart)) if (!items.some(i => i.id === id)) delete cart[id];
+  save('cart', cart); renderGrid();
+  pMessage(msg, () => { items = before; cart = cartBefore; save('items', items); save('cart', cart); renderGrid(); renderCards(); pMessage('Change undone'); });
+  return true;
+}
+let pUndoFn = null;
+function pMessage(msg, undo) { pUndoFn = undo || null; $('pMsg').hidden = !msg; $('pMsg').firstElementChild.textContent = msg || ''; $('pUndo').hidden = !undo; }
+$('pUndo').onclick = () => pUndoFn && pUndoFn();
+
+function openPrices() { $('pSearch').value = ''; pMessage(''); showList(); $('pricesDlg').showModal(); $('pList').querySelector('.dlgBody').scrollTop = 0; }
 $('openPrices').onclick = $('emptyAdd').onclick = openPrices;
-$('addRow').onclick = () => addRow().focus();
+$('pSearch').oninput = () => { renderCards(); $('pList').querySelector('.dlgBody').scrollTop = 0; };
+$('pSearch').onfocus = () => $('pSearch').select();
+$('addItem').onclick = () => openEdit(null);
+$('pBack').onclick = showList;
+
+$('pEdit').onsubmit = e => {
+  e.preventDefault();
+  const name = $('fName').value.trim(), price = cents($('fPrice').value), cat = $('fCat').value;
+  const fail = (m, f) => { $('fErr').textContent = m; f.focus(); };
+  if (!name) return fail('Enter the item name.', $('fName'));
+  if (!(price > 0)) return fail('Enter a price, like 12.50.', $('fPrice'));
+  if (items.some(i => i.id !== editing && i.name.toLowerCase() === name.toLowerCase())) return fail('You already have an item called ' + name + '.', $('fName'));
+  const ok = editing ? saveItems(items.map(i => i.id === editing ? { ...i, name, price, cat } : i), name + ' saved at ' + rand(price))
+    : saveItems([...items, { id: newId(), name, price, cat }], name + ' added at ' + rand(price));
+  if (ok) { if (!editing) $('pSearch').value = ''; showList(); }
+};
+$('fDelete').onclick = () => {
+  const i = items.find(x => x.id === editing);
+  if (i && saveItems(items.filter(x => x !== i), i.name + ' deleted')) showList();
+};
 
 function parseLine(s) {
   s = s.trim();
@@ -183,41 +238,23 @@ function parseLine(s) {
   m = s.match(/^R\s*(\d+(?:[.,]\d{1,2})?)[\s\-–:=,]+(.+)$/i);
   return m ? { name: m[2].trim(), price: cents(m[1]) } : null;
 }
+$('openPaste').onclick = () => { $('paste').value = ''; $('pasteErr').textContent = ''; showView('pPaste', 'Paste a list'); };
 $('readPaste').onclick = () => {
-  const bad = []; let ok = 0;
+  const bad = [], next = items.map(i => ({ ...i })); let added = 0, changed = 0;
   for (const line of $('paste').value.split('\n')) {
     if (!line.trim()) continue;
-    const i = parseLine(line); if (!i) { bad.push(line); continue; }
-    const same = [...$('rows').children].find(r => r.querySelector('.name').value.trim().toLowerCase() === i.name.toLowerCase());
-    if (same) same.querySelector('.price').value = (i.price / 100).toFixed(2); else addRow(i);
-    ok++;
+    const p = parseLine(line); if (!p || !(p.price > 0)) { bad.push(line.trim()); continue; }
+    const same = next.find(i => i.name.toLowerCase() === p.name.toLowerCase());
+    if (same) { if (same.price !== p.price) { same.price = p.price; changed++; } } else { next.push({ id: newId(), ...p, cat: 'Home' }); added++; }
   }
-  for (const r of [...$('rows').children]) if (ok && !r.querySelector('.name').value.trim() && !r.querySelector('.price').value.trim()) r.remove();
-  $('paste').value = bad.join('\n');
-  $('pMsg').textContent = bad.length ? 'No price found on ' + (bad.length === 1 ? 'the line' : 'the lines') + ' left in the box.' : ok ? '' : 'Paste your list first.';
-  if (ok && !bad.length) { $('pasteBox').open = false; toastInDialog(ok); }
+  if (bad.length) { $('pasteErr').textContent = 'Nothing saved yet. No price found on: ' + bad.join(', '); return; }
+  if (!added && !changed) { $('pasteErr').textContent = $('paste').value.trim() ? 'Those prices are already in your list.' : 'Paste your list first.'; return; }
+  if (saveItems(next, added + ' added, ' + changed + (changed === 1 ? ' price' : ' prices') + ' changed')) showList();
 };
-function toastInDialog(n) { $('pMsg').textContent = n + (n === 1 ? ' item' : ' items') + ' added. Check them, then save.'; }
 $('copyList').onclick = async () => {
-  const t = [...$('rows').children].map(r => r.querySelector('.name').value.trim() + ' ' + r.querySelector('.price').value.trim()).filter(s => s.trim()).join('\n');
-  try { await navigator.clipboard.writeText(t); $('pMsg').textContent = 'List copied. Paste it into the till on another device.'; }
-  catch { $('paste').value = t; $('paste').select(); $('pMsg').textContent = 'Copy the list from the box above.'; }
-};
-$('savePrices').onclick = () => {
-  const next = []; let bad = null;
-  for (const r of $('rows').children) {
-    const n = r.querySelector('.name'), p = r.querySelector('.price'), name = n.value.trim(), price = cents(p.value);
-    n.classList.remove('bad'); p.classList.remove('bad');
-    if (!name && !p.value.trim()) continue;
-    if (!name) { n.classList.add('bad'); bad ??= n; }
-    if (!(price > 0)) { p.classList.add('bad'); bad ??= p; }
-    next.push({ id: r.dataset.id, name, price, cat: r.querySelector('.cat').value });
-  }
-  if (bad) { $('pMsg').textContent = 'Fill in the boxes marked red.'; bad.focus(); return; }
-  if (!save('items', next)) return;
-  items = next;
-  for (const id of Object.keys(cart)) if (!items.some(i => i.id === id)) delete cart[id];
-  save('cart', cart); $('pricesDlg').close(); renderGrid();
+  const t = items.map(i => i.name + ' ' + (i.price / 100).toFixed(2)).join('\n');
+  try { await navigator.clipboard.writeText(t); $('pasteErr').textContent = 'List copied.'; }
+  catch { $('paste').value = t; $('paste').select(); $('pasteErr').textContent = 'Copy the list from the box above.'; }
 };
 
 document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
