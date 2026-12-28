@@ -1,5 +1,5 @@
 // Fresh copy when online, saved copy when the connection is slow or gone.
-const CACHE = 'tuckshop-till-8';
+const CACHE = 'tuckshop-till-9';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'items.js', 'config.js', 'sync.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(

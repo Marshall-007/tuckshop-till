@@ -16,6 +16,12 @@ const withBottles = list => list.map(i => i.dep === undefined && LIKELY_BOTTLES.
 if (!load('items', null)) items = withBottles(items);
 else if (!load('bottlesSet', false)) { items = withBottles(items); save('items', items); } // once, for lists saved before deposits existed
 save('bottlesSet', true);
+// 1.25L bottles were added later. A connected device gets this from the shared copy instead.
+const is125 = i => /1[.,]25\s*l/i.test(i.name);
+if (!load('bottles125', false)) {
+  if (!load('shop', null)) { items = items.map(i => is125(i) && !i.dep ? { ...i, dep: BOTTLE_DEPOSIT } : i); if (load('items', null)) save('items', items); }
+  save('bottles125', true);
+} else if (!load('items', null)) items = items.map(i => is125(i) && !i.dep ? { ...i, dep: BOTTLE_DEPOSIT } : i);
 let cart = load('cart', {});               // item id -> quantity
 let noBottle = load('noBottle', {});       // item id -> how many were sold without an empty bottle
 let sales = load('sales', []);             // {t, total, cash, lines:[{name, price, qty}]}
