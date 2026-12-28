@@ -3,6 +3,9 @@
 // Everything is saved on the device first, then sent; without internet it waits and sends later.
 const syncReady = !!(window.SYNC && SYNC.url && SYNC.key);
 let shop = load('shop', null);          // {code, rev}
+// Read everything once more after updating, to pick up shared settings older versions skipped.
+if (shop && !load('knowsSettings', false)) { shop.rev = 0; save('shop', shop); }
+save('knowsSettings', true);
 let out = load('outbox', {});           // changes not sent yet: 'item:id' or 'sale:id' -> record
 let syncing = false, syncState = '';
 
@@ -29,6 +32,8 @@ function applyRows(rows) {
   const byId = new Map(items.map(i => [i.id, i])), saleIds = new Map(sales.map(s => [s.id, s]));
   for (const r of rows) {
     if (out[r.kind + ':' + r.id]) continue; // this device has a newer change waiting to go
+    if (r.kind === 'setting') { if (r.id === 'fees' && r.data) { fees = r.data; save('fees', fees); } continue; }
+    if (r.kind !== 'item' && r.kind !== 'sale') continue;
     const map = r.kind === 'item' ? byId : saleIds;
     if (r.deleted) changed = map.delete(r.id) || changed;
     else if (JSON.stringify(map.get(r.id)) !== JSON.stringify({ ...r.data, id: r.id })) { map.set(r.id, { ...r.data, id: r.id }); changed = true; }
@@ -49,7 +54,7 @@ async function syncNow() {
   try {
     for (;;) {
       const batch = Object.entries(out).slice(0, 200);
-      const res = await rpc('till_sync', { p_code: shop.code, p_since: shop.rev, p_changes: batch.map(([, { n, ...r }]) => r) });
+      const res = await rpc('till_sync', { p_version: 2, p_code: shop.code, p_since: shop.rev, p_changes: batch.map(([, { n, ...r }]) => r) });
       for (const [k, r] of batch) if (out[k]?.n === r.n) delete out[k];
       saveOut();
       if (!applyRows(res.rows)) break;
@@ -66,20 +71,21 @@ async function startSharing() {
   const abc = 'abcdefghjkmnpqrstuvwxyz23456789';
   const code = [...crypto.getRandomValues(new Uint8Array(20))].map(b => abc[b % abc.length]).join('');
   if (!await rpc('till_start', { p_code: code })) throw new Error('taken');
-  save('before-sharing', { items, sales });
+  save('before-sharing', { items, sales, fees });
   shop = { code, rev: 0 }; save('shop', shop);
   items.forEach(i => queue({ kind: 'item', id: i.id, data: i }));
   sales.forEach(s => queue({ kind: 'sale', id: s.id, data: s }));
+  if (fees) queue({ kind: 'setting', id: 'fees', data: fees });
   saveOut(); save('items', items);
   await syncNow();
 }
 
 // Every other device: takes the shared prices, and adds any sales and new items of its own.
 async function joinShop(code) {
-  const probe = await rpc('till_sync', { p_code: code, p_since: 0 });
+  const probe = await rpc('till_sync', { p_version: 2, p_code: code, p_since: 0 });
   const rows = [...probe.rows]; let rev = probe.rev, more = probe.more;
-  while (more) { const p = await rpc('till_sync', { p_code: code, p_since: rev }); rows.push(...p.rows); rev = p.rev; more = p.more; }
-  const mine = { items, sales };
+  while (more) { const p = await rpc('till_sync', { p_version: 2, p_code: code, p_since: rev }); rows.push(...p.rows); rev = p.rev; more = p.more; }
+  const mine = { items, sales, fees };
   save('before-sharing', mine);
   const names = new Set(rows.filter(r => r.kind === 'item' && !r.deleted).map(r => r.data.name.toLowerCase()));
   const known = new Set(rows.map(r => r.kind + ':' + r.id));
@@ -88,6 +94,7 @@ async function joinShop(code) {
   shop = { code, rev }; out = {};
   extra.forEach(i => queue({ kind: 'item', id: i.id, data: i }));
   own.forEach(s => queue({ kind: 'sale', id: s.id, data: s }));
+  if (fees && !known.has('setting:fees')) queue({ kind: 'setting', id: 'fees', data: fees });
   saveOut(); items = extra; sales = own;
   save('items', items); applyRows(rows); save('shop', shop); renderGrid(); renderToday();
   await syncNow();
@@ -128,7 +135,7 @@ if (syncReady) {
 }
 // The same till open in a second tab.
 addEventListener('storage', e => {
-  if (!['till.items', 'till.sales', 'till.outbox', 'till.shop'].includes(e.key)) return;
-  items = load('items', items); sales = load('sales', sales); out = load('outbox', {}); shop = load('shop', null);
+  if (!['till.items', 'till.sales', 'till.outbox', 'till.shop', 'till.fees'].includes(e.key)) return;
+  items = load('items', items); sales = load('sales', sales); out = load('outbox', {}); shop = load('shop', null); fees = load('fees', null);
   renderGrid(); renderToday();
 });

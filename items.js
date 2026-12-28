@@ -108,3 +108,5 @@ window.DEFAULT_ITEMS = [
   ["Yeast (Gold Star)", 5, "Food"],
   ["Zambuk", 13, "Smokes"],
 ];
+// Starting service fees, in rand: { cashback: [[up to, fee], ...], airtime: [], voucher: [], electricity: [] }
+window.DEFAULT_FEES = {};

@@ -24,6 +24,20 @@ if (!load('bottles125', false)) {
 } else if (!load('items', null)) items = items.map(i => is125(i) && !i.dep ? { ...i, dep: BOTTLE_DEPOSIT } : i);
 let cart = load('cart', {});               // item id -> quantity
 let noBottle = load('noBottle', {});       // item id -> how many were sold without an empty bottle
+let extras = load('extras', []);           // services in this sale: {id, type, amount, fee}
+const SERVICES = { airtime: 'Airtime', voucher: 'Voucher', electricity: 'Electricity', cashback: 'Cashback' };
+const startFees = () => Object.fromEntries(Object.entries(window.DEFAULT_FEES || {}).map(([k, v]) => [k, v.map(([to, fee]) => ({ to: Math.round(to * 100), fee: Math.round(fee * 100) }))]));
+let fees = load('fees', null);             // type -> [{to, fee}] in cents, lowest first
+const feeList = type => (fees || startFees())[type] || [];
+// The fee for an amount, 0 when that service has no fees, or null when no range covers it.
+function feeFor(type, amount) {
+  const l = feeList(type);
+  if (!l.length) return type === 'cashback' ? null : 0;
+  return l.find(r => amount <= r.to)?.fee ?? null;
+}
+const cashOut = () => extras.reduce((s, x) => s + (x.type === 'cashback' ? x.amount : 0), 0);
+const hasSale = () => cartLines().length + extras.length > 0;
+const net = s => s.total - (s.out || 0);   // cash handed out for cashback is not a sale
 let sales = load('sales', []);             // {t, total, cash, lines:[{name, price, qty}]}
 // Sales from before syncing existed get a permanent id once.
 if (sales.some(s => !s.id)) { sales = sales.map(s => s.id ? s : { ...s, id: 's-' + s.t.toString(36) + '-' + Math.random().toString(36).slice(2, 8) }); save('sales', sales); }
@@ -33,7 +47,7 @@ const CATS = ['Drinks', 'Smokes', 'Food', 'Sweets', 'Home'];
 
 const cartLines = () => Object.entries(cart).map(([id, qty]) => ({ item: items.find(i => i.id === id), qty })).filter(l => l.item);
 const missing = l => l.item.dep ? Math.min(noBottle[l.item.id] || 0, l.qty) : 0;
-const total = () => cartLines().reduce((s, l) => s + l.item.price * l.qty + (l.item.dep || 0) * missing(l), 0);
+const total = () => cartLines().reduce((s, l) => s + l.item.price * l.qty + (l.item.dep || 0) * missing(l), 0) + extras.reduce((s, x) => s + x.amount + x.fee, 0);
 const dayKey = t => new Date(t).toDateString();
 
 function toast(msg, undo) {
@@ -81,22 +95,34 @@ function renderCart() {
     }
     return li;
   }));
-  $('noLines').hidden = lines.length > 0;
-  $('clear').hidden = !lines.length;
+  $('lines').append(...extras.map(x => {
+    const li = el('li', 'svc'), n = el('div', 'n', SERVICES[x.type]), b = el('button', 'text', 'Remove');
+    n.append(el('small', '', rand(x.amount) + (x.fee ? ' + ' + rand(x.fee) + ' fee' : '')));
+    b.setAttribute('aria-label', 'Remove ' + SERVICES[x.type] + ' ' + rand(x.amount));
+    b.onclick = () => { extras = extras.filter(y => y !== x); save('extras', extras); renderCart(); };
+    li.append(n, b, el('div', 'p', rand(x.amount + x.fee))); return li;
+  }));
+  $('noLines').hidden = hasSale();
+  $('clear').hidden = !hasSale();
   $('total').textContent = $('barTotal').textContent = rand(sum);
-  const n = lines.reduce((s, l) => s + l.qty, 0);
+  const n = lines.reduce((s, l) => s + l.qty, 0) + extras.length;
   $('barCount').textContent = n + (n === 1 ? ' item' : ' items');
   $('bar').hidden = !n;
   renderChange();
 }
 
 function renderChange() {
+  const out = cashOut();
+  for (const id of ['cashRow', 'notes', 'changeRow']) $(id).hidden = out > 0;
+  $('cardNote').hidden = !out;
+  $('done').textContent = out ? 'Card approved, next customer' : 'Done, next customer';
+  if (out) { $('cash').value = ''; $('cardCharge').textContent = rand(total()); $('cardGive').textContent = rand(out); $('done').disabled = false; return; }
   const raw = $('cash').value.trim(), sum = total(), given = cents(raw);
   const bad = raw && isNaN(given), diff = raw && !bad ? given - sum : 0;
   $('changeRow').classList.toggle('short', !!bad || diff < 0);
   $('changeLabel').textContent = bad ? 'Check the cash amount' : diff < 0 ? 'Still short' : 'Change';
   $('change').textContent = bad ? '' : rand(Math.abs(diff));
-  $('done').disabled = !cartLines().length || !!bad || diff < 0;
+  $('done').disabled = !hasSale() || !!bad || diff < 0;
 }
 
 function change(id, d) {
@@ -105,7 +131,7 @@ function change(id, d) {
   if (noBottle[id] > n) { if (n > 0) noBottle[id] = n; else delete noBottle[id]; save('noBottle', noBottle); }
   save('cart', cart); renderCart();
 }
-function resetSale() { cart = {}; noBottle = {}; save('cart', cart); save('noBottle', noBottle); $('cash').value = ''; document.body.classList.remove('paying'); renderCart(); }
+function resetSale() { cart = {}; noBottle = {}; extras = []; save('extras', extras); save('cart', cart); save('noBottle', noBottle); $('cash').value = ''; document.body.classList.remove('paying'); renderCart(); }
 
 $('grid').onclick = e => {
   const b = e.target.closest('.item'); if (!b) return;
@@ -133,28 +159,31 @@ for (const n of [5, 10, 20, 50, 100, 200]) {
 }
 
 $('clear').onclick = () => {
-  const old = cart, oldB = noBottle, cash = $('cash').value; resetSale();
-  toast('Sale cleared', () => { cart = old; noBottle = oldB; save('noBottle', noBottle); $('cash').value = cash; save('cart', cart); renderCart(); });
+  const old = cart, oldB = noBottle, oldX = extras, cash = $('cash').value; resetSale();
+  toast('Sale cleared', () => { cart = old; extras = oldX; save('extras', extras); noBottle = oldB; save('noBottle', noBottle); $('cash').value = cash; save('cart', cart); renderCart(); });
 };
 
 $('done').onclick = () => {
-  const lines = cartLines(); if (!lines.length) return;
+  const lines = cartLines(); if (!hasSale()) return;
+  const out = cashOut(), oldX = extras;
   const sum = total(), given = cents($('cash').value), old = cart, oldB = noBottle, cash = $('cash').value;
-  const sale = { id: newId(), t: Date.now(), total: sum, cash: isNaN(given) ? null : given, lines: lines.flatMap(l => [{ name: l.item.name, price: l.item.price, qty: l.qty }, ...(missing(l) ? [{ name: 'Bottle deposit', price: l.item.dep, qty: missing(l) }] : [])]) };
+  const sale = { id: newId(), t: Date.now(), total: sum, cash: isNaN(given) ? null : given, lines: lines.flatMap(l => [{ name: l.item.name, price: l.item.price, qty: l.qty }, ...(missing(l) ? [{ name: 'Bottle deposit', price: l.item.dep, qty: missing(l) }] : [])]).concat(extras.flatMap(x => [
+    { name: SERVICES[x.type], price: x.amount, qty: 1, svc: x.type }, ...(x.fee ? [{ name: SERVICES[x.type] + ' fee', price: x.fee, qty: 1 }] : [])])),
+    ...(out ? { out, card: true } : {}) };
   sales.push(sale);
   if (!save('sales', sales)) { sales.pop(); return; }
   queue({ kind: 'sale', id: sale.id, data: sale }); saveOut(); syncNow();
   resetSale(); renderToday();
   if ($('search').value) { $('search').value = ''; renderGrid(); }
-  toast(given > sum ? 'Give change ' + rand(given - sum) : 'Sold ' + rand(sum), () => {
+  toast(out ? 'Give ' + rand(out) + ' cash' : given > sum ? 'Give change ' + rand(given - sum) : 'Sold ' + rand(sum), () => {
     dropSale(sale);
-    cart = old; noBottle = oldB; save('noBottle', noBottle); $('cash').value = cash; save('cart', cart); renderCart(); renderToday();
+    cart = old; extras = oldX; save('extras', extras); noBottle = oldB; save('noBottle', noBottle); $('cash').value = cash; save('cart', cart); renderCart(); renderToday();
   });
 };
 
 // ---- Sales ----
 const todays = () => sales.filter(s => dayKey(s.t) === dayKey(Date.now()));
-function renderToday() { $('todayTotal').textContent = rand(todays().reduce((s, x) => s + x.total, 0)); }
+function renderToday() { $('todayTotal').textContent = rand(todays().reduce((s, x) => s + net(x), 0)); }
 const dayName = t => new Date(t).toLocaleDateString('en-ZA', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 // Shows one day in full. Without a day it shows today, with every earlier day listed below.
 let salesDay;
@@ -167,18 +196,24 @@ function renderSales(day) {
   body.replaceChildren(); body.scrollTop = 0;
   if (!isToday) { const b = el('button', 'secondary', 'Back to today'); b.onclick = () => renderSales(); body.append(b); }
   body.append(el('p', 'dayName', dayName(new Date(key))));
-  sum.append(el('span', '', list.length + (list.length === 1 ? ' sale' : ' sales')), el('strong', '', rand(list.reduce((s, x) => s + x.total, 0))));
+  sum.append(el('span', '', list.length + (list.length === 1 ? ' sale' : ' sales')), el('strong', '', rand(list.reduce((s, x) => s + net(x), 0))));
   body.append(sum);
   const rec = (main, small, right, tag = 'div') => { const r = el(tag, 'rec'), s = el('span', '', main); if (small) s.append(el('small', '', small)); r.append(s, el('b', '', right)); return r; };
   if (list.length) {
     const sold = {};
-    for (const s of list) for (const l of s.lines) { const x = sold[l.name] ??= { q: 0, c: 0 }; x.q += l.qty; x.c += l.qty * l.price; }
+    for (const s of list) for (const l of s.lines) { if (l.svc === 'cashback') continue; const x = sold[l.name] ??= { q: 0, c: 0 }; x.q += l.qty; x.c += l.qty * l.price; }
     body.append(el('h3', '', 'Items sold'));
     for (const [n, x] of Object.entries(sold).sort((a, b) => b[1].q - a[1].q)) body.append(rec(x.q + ' × ' + n, '', rand(x.c)));
+    const cb = list.filter(s => s.out);
+    if (cb.length) {
+      body.append(el('h3', '', 'Cashback'));
+      body.append(rec('Cash given out', 'Not counted in the sales total', rand(cb.reduce((s, x) => s + x.out, 0))));
+      body.append(rec('Charged on card', 'Everything in the sales that had cashback', rand(cb.reduce((s, x) => s + x.total, 0))));
+    }
     body.append(el('h3', '', 'Each sale'));
     for (const s of [...list].reverse()) {
       const time = new Date(s.t).toLocaleTimeString('en-ZA', { hour: '2-digit', minute: '2-digit' });
-      const r = rec(time, s.lines.map(l => l.qty + ' × ' + l.name).join(', '), rand(s.total));
+      const r = rec(time, s.lines.map(l => l.svc ? l.name + ' ' + rand(l.price) : l.qty + ' × ' + l.name).join(', '), rand(s.total));
       const b = el('button', 'text', 'Remove'); b.setAttribute('aria-label', 'Remove sale at ' + time);
       b.onclick = () => { if (b.dataset.sure) { dropSale(s); renderToday(); renderSales(day); } else { b.dataset.sure = 1; b.textContent = 'Sure?'; b.style.color = 'var(--red)'; } };
       r.append(b); body.append(r);
@@ -186,7 +221,7 @@ function renderSales(day) {
   }
   if (!isToday) return;
   const days = {};
-  for (const s of sales) { const k = dayKey(s.t); if (k !== now) { const d = days[k] ??= { t: s.t, c: 0, n: 0 }; d.c += s.total; d.n++; } }
+  for (const s of sales) { const k = dayKey(s.t); if (k !== now) { const d = days[k] ??= { t: s.t, c: 0, n: 0 }; d.c += net(s); d.n++; } }
   const past = Object.entries(days).sort((a, b) => b[1].t - a[1].t);
   body.append(el('h3', '', 'Previous days'));
   if (!past.length) body.append(el('p', 'quiet', 'Each day is kept here once it ends.'));
@@ -202,7 +237,7 @@ let editing = null; // id of the item being edited, or null for a new one
 $('fCat').append(...CATS.map(c => new Option(c, c)));
 
 function showView(id, title) {
-  for (const v of ['pList', 'pEdit', 'pPaste', 'pBottles', 'pShare']) $(v).hidden = v !== id;
+  for (const v of ['pList', 'pEdit', 'pPaste', 'pBottles', 'pShare', 'pFees']) $(v).hidden = v !== id;
   $('pTitle').textContent = title;
   $('pBack').hidden = id === 'pList'; $('pClose').hidden = id !== 'pList';
 }
@@ -293,6 +328,69 @@ function parseLine(s) {
   m = s.match(/^R\s*(\d+(?:[.,]\d{1,2})?)[\s\-–:=,]+(.+)$/i);
   return m ? { name: m[2].trim(), price: cents(m[1]) } : null;
 }
+// ---- Services ----
+let svc = null;
+for (const [k, name] of Object.entries(SERVICES)) {
+  const b = el('button', '', name); b.onclick = () => openService(k); $('services').append(b);
+}
+for (const n of [5, 10, 20, 50, 100, 200]) {
+  const b = el('button', '', 'R' + n); b.type = 'button'; b.onclick = () => { $('svcAmt').value = n + '.00'; renderService(); }; $('svcQuick').append(b);
+}
+function openService(k) {
+  svc = k; $('svcTitle').textContent = SERVICES[k]; $('svcAmt').value = '';
+  $('svcLabel').textContent = k === 'cashback' ? 'Cash the customer wants, in rand' : 'Amount in rand';
+  renderService(); $('svcDlg').showModal(); $('svcAmt').focus();
+}
+function renderService() {
+  const raw = $('svcAmt').value.trim(), a = cents(raw), fee = a > 0 ? feeFor(svc, a) : 0, top = feeList(svc).at(-1), row = (l, v, big) => { const d = el('div', big ? 'big' : ''); d.append(el('span', '', l), el('b', '', v)); return d; };
+  let err = '';
+  if (svc === 'cashback' && !top) err = 'Set the cashback fees first: Prices, then Service fees.';
+  else if (raw && !(a > 0)) err = 'Enter an amount, like 100.';
+  else if (fee === null) err = 'No fee is set for amounts above ' + rand(top.to) + '.';
+  $('svcErr').textContent = err;
+  const ok = a > 0 && !err; $('svcAdd').disabled = !ok;
+  $('svcSum').replaceChildren(...(ok ? [row(SERVICES[svc], rand(a)), row('Fee', rand(fee)), row(svc === 'cashback' ? 'Charge on card' : 'Customer pays', rand(a + fee), true)] : []));
+  return ok ? { id: newId(), type: svc, amount: a, fee } : null;
+}
+$('svcAmt').oninput = renderService;
+$('svcForm').onsubmit = e => { e.preventDefault(); const x = renderService(); if (!x) return; extras.push(x); save('extras', extras); $('svcDlg').close(); renderCart(); $('lines').lastElementChild?.scrollIntoView({ block: 'nearest' }); };
+
+function feeRow(box, r) {
+  const d = el('div', 'fRow'), t = el('input', 'to'), f = el('input', 'fee'), x = el('button', '', '×');
+  for (const [i, l, v] of [[t, 'Up to amount', r?.to], [f, 'Fee', r?.fee]]) { i.inputMode = 'decimal'; i.placeholder = '0'; i.autocomplete = 'off'; i.setAttribute('aria-label', l + ' in rand'); if (v != null) i.value = v % 100 ? (v / 100).toFixed(2) : v / 100; }
+  x.type = 'button'; x.setAttribute('aria-label', 'Delete range'); x.onclick = () => d.remove();
+  d.append(el('span', '', 'Up to R'), t, el('span', '', 'add R'), f, x); box.append(d); return t;
+}
+$('openFees').onclick = () => {
+  $('feeErr').textContent = '';
+  $('feeRows').replaceChildren(...['cashback', 'airtime', 'voucher', 'electricity'].map(k => {
+    const s = el('section'), box = el('div'), add = el('button', 'text', 'Add a range'); s.dataset.type = k;
+    let l = feeList(k); if (k === 'cashback' && !l.length) l = [{ to: 5000, fee: 500 }, { to: 10000, fee: 1000 }]; // a starting point, used only once saved
+    l.forEach(r => feeRow(box, r)); add.type = 'button'; add.onclick = () => feeRow(box).focus();
+    s.append(el('h3', '', SERVICES[k])); if (k !== 'cashback') s.append(el('small', '', 'Leave empty for no fee'));
+    s.append(box, add); return s;
+  }));
+  showView('pFees', 'Service fees'); $('pFees').querySelector('.dlgBody').scrollTop = 0;
+};
+function putFees(next) { if (!save('fees', next)) return false; fees = next; queue({ kind: 'setting', id: 'fees', data: next }); saveOut(); syncNow(); return true; }
+$('feeSave').onclick = () => {
+  const next = {};
+  for (const s of $('feeRows').children) {
+    const l = [];
+    for (const r of s.querySelectorAll('.fRow')) {
+      const t = r.querySelector('.to'), f = r.querySelector('.fee');
+      if (!t.value.trim() && !f.value.trim()) continue;
+      const to = cents(t.value), fee = cents(f.value), bad = !(to > 0) ? t : isNaN(fee) ? f : null;
+      if (bad) { $('feeErr').textContent = SERVICES[s.dataset.type] + ': fill in both amounts for each range.'; bad.focus(); return; }
+      if (l.some(x => x.to === to)) { $('feeErr').textContent = SERVICES[s.dataset.type] + ': two ranges both end at ' + rand(to) + '.'; t.focus(); return; }
+      l.push({ to, fee });
+    }
+    next[s.dataset.type] = l.sort((a, b) => a.to - b.to);
+  }
+  const before = fees;
+  if (putFees(next)) { showList(); pMessage('Service fees saved', () => { putFees(before || startFees()); pMessage('Change undone'); }); }
+};
+
 // ---- Bottle deposits ----
 $('openBottles').onclick = () => {
   const set = items.filter(i => i.dep), first = !set.length;
