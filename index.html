@@ -12,7 +12,7 @@
 </head>
 <body>
 <header>
-  <h1>Tuck Shop</h1>
+  <h1>Tuck Shop<small id="syncNote" hidden role="status"></small></h1>
   <button id="openSales" class="ghost">Today <b id="todayTotal">R0.00</b></button>
   <button id="openPrices" class="ghost">Prices</button>
 </header>
@@ -61,6 +61,8 @@
     <div class="pTools">
       <input id="pSearch" type="search" placeholder="Find an item to edit" aria-label="Find an item to edit" autocomplete="off">
       <div class="two"><button id="addItem" class="primary">Add an item</button><button id="openPaste" class="secondary">Paste a list</button></div>
+      <button id="openBottles" class="secondary">Bottle deposits</button>
+      <button id="openShare" class="secondary" hidden>Share across devices</button>
       <div id="pMsg" role="status" hidden><span></span><button id="pUndo">Undo</button></div>
     </div>
     <div class="dlgBody"><div id="cards"></div><p id="pNone" hidden></p></div>
@@ -71,10 +73,40 @@
       <label>Item name<input id="fName" autocomplete="off"></label>
       <label>Price in rand<input id="fPrice" inputmode="decimal" placeholder="0.00" autocomplete="off"></label>
       <label>Category<select id="fCat"></select></label>
+      <label>Glass bottle deposit in rand<input id="fDep" inputmode="decimal" placeholder="Leave empty if none" autocomplete="off"></label>
       <p class="err" id="fErr" role="alert"></p>
     </div>
     <div class="dlgFoot"><button type="submit" class="primary big" id="fSave">Save item</button><button type="button" id="fDelete">Delete this item</button></div>
   </form>
+  <div id="pBottles" class="view" hidden>
+    <div class="dlgBody form">
+      <p>Tick the drinks sold in returnable glass bottles. When a customer has no empty bottle, the till can add the deposit.</p>
+      <label>Deposit per bottle in rand<input id="bAll" inputmode="decimal" placeholder="0.00" autocomplete="off"></label>
+      <div id="bRows"></div>
+    </div>
+    <div class="dlgFoot"><p class="err" id="bErr" role="alert"></p><button id="bSave" class="primary big">Save deposits</button></div>
+  </div>
+  <div id="pShare" class="view" hidden>
+    <div class="dlgBody form">
+      <div id="shOn" class="form">
+        <p>Prices and sales on this device are shared. Open this link once on each other device, then tap Connect.</p>
+        <input id="shLink" readonly aria-label="Link for other devices">
+        <button id="shCopy" class="primary">Copy link</button>
+        <p>Only send it to people you trust. Anyone with this link can see sales and change prices.</p>
+      </div>
+      <div id="shOff" class="form">
+        <div id="shStartBox" class="form">
+          <p><strong>On the device that is already selling:</strong> start here. Its items, prices and past sales become the shared copy.</p>
+          <button id="shStart" class="primary big">Start sharing from this device</button>
+          <p><strong>On every other device:</strong> paste the link from the first one.</p>
+        </div>
+        <label>Shop link<input id="shCode" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+        <p>This device will use the shared prices. Any sales already made on it are added to the shared history.</p>
+        <button id="shJoin" class="secondary">Connect this device</button>
+      </div>
+      <p class="err" id="shErr" role="alert"></p>
+    </div>
+  </div>
   <div id="pPaste" class="view" hidden>
     <div class="dlgBody form">
       <p>One item per line with its price at the end. Items with the same name get the new price. New items go under Home.</p>
@@ -93,6 +125,8 @@
 
 <div id="toast" role="status" hidden><span id="toastMsg"></span><button id="undo">Undo</button></div>
 <script src="items.js"></script>
+<script src="config.js"></script>
 <script src="app.js"></script>
+<script src="sync.js"></script>
 </body>
 </html>

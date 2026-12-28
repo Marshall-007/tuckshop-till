@@ -122,3 +122,19 @@ textarea,.form input,.form select{font:inherit;color:inherit;width:100%;border:1
 .quiet{color:var(--soft)}
 .day{width:100%;text-align:left;border-radius:0;min-height:60px}
 .day i{font-style:normal;font-weight:600;color:var(--soft)}
+.bottle{grid-column:1/-1;display:grid;grid-template-columns:1fr auto 78px;gap:8px;align-items:center;background:var(--bg);border-radius:10px;padding:4px 0 4px 10px}
+.bottle.on{background:#fff3cf}
+.bottle small{display:block;font-weight:400;color:var(--soft)}
+.bottle .qty button{background:var(--card)}
+.bottle .qty button:disabled{opacity:.4;cursor:default}
+.bRow{display:grid;grid-template-columns:1fr 110px;gap:10px;align-items:center;min-height:56px;border-bottom:1px solid var(--line)}
+.form .bRow label{display:flex;align-items:center;gap:12px;min-height:52px}
+.form .bRow [type=checkbox]{width:24px;height:24px;flex:none;accent-color:var(--ink)}
+.form .bRow .bAmt{height:44px;text-align:right}
+.dlgFoot .err{color:var(--red);font-weight:600}
+.dlgFoot .err:not(:empty){margin-bottom:10px}
+.bottle .p{padding-right:8px}
+h1 small{display:block;font-size:12px;font-weight:400;line-height:1.2;color:#c3ccdf}
+h1 small.wait{color:var(--sun)}
+#shLink{font-size:15px;text-overflow:ellipsis}
+.form strong{color:var(--ink)}

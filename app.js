@@ -9,13 +9,25 @@ const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2
 
 // All money is held in whole cents.
 let items = load('items', null) || (window.DEFAULT_ITEMS || []).map(([name, price, cat]) => ({ id: 'd-' + name, name, cat, price: Math.round(price * 100) }));
+// Returnable glass bottles: extra charged, in cents, when the customer brings no empty.
+const BOTTLE_DEPOSIT = 250;
+const LIKELY_BOTTLES = ['Amstel Lager', 'Black Label', 'Castle Lager', 'Castle Lite', 'Hansa', 'Heineken', 'Lion Lager', 'Milk Stout', 'Windhoek'];
+const withBottles = list => list.map(i => i.dep === undefined && LIKELY_BOTTLES.includes(i.name) ? { ...i, dep: BOTTLE_DEPOSIT } : i);
+if (!load('items', null)) items = withBottles(items);
+else if (!load('bottlesSet', false)) { items = withBottles(items); save('items', items); } // once, for lists saved before deposits existed
+save('bottlesSet', true);
 let cart = load('cart', {});               // item id -> quantity
+let noBottle = load('noBottle', {});       // item id -> how many were sold without an empty bottle
 let sales = load('sales', []);             // {t, total, cash, lines:[{name, price, qty}]}
+// Sales from before syncing existed get a permanent id once.
+if (sales.some(s => !s.id)) { sales = sales.map(s => s.id ? s : { ...s, id: 's-' + s.t.toString(36) + '-' + Math.random().toString(36).slice(2, 8) }); save('sales', sales); }
+function dropSale(s) { sales = sales.filter(x => x.id !== s.id); save('sales', sales); queue({ kind: 'sale', id: s.id, deleted: true }); saveOut(); syncNow(); }
 let undoFn = null, toastTimer, tab = 'All';
 const CATS = ['Drinks', 'Smokes', 'Food', 'Sweets', 'Home'];
 
 const cartLines = () => Object.entries(cart).map(([id, qty]) => ({ item: items.find(i => i.id === id), qty })).filter(l => l.item);
-const total = () => cartLines().reduce((s, l) => s + l.item.price * l.qty, 0);
+const missing = l => l.item.dep ? Math.min(noBottle[l.item.id] || 0, l.qty) : 0;
+const total = () => cartLines().reduce((s, l) => s + l.item.price * l.qty + (l.item.dep || 0) * missing(l), 0);
 const dayKey = t => new Date(t).toDateString();
 
 function toast(msg, undo) {
@@ -53,6 +65,14 @@ function renderCart() {
     const btn = (d, s, word) => { const b = el('button', '', s); b.setAttribute('aria-label', word + ' ' + item.name); b.onclick = () => change(item.id, d); return b; };
     q.append(btn(-1, '−', 'Remove one'), el('b', '', qty), btn(1, '+', 'Add one'));
     li.append(el('div', 'n', item.name), q, el('div', 'p', rand(item.price * qty)));
+    if (item.dep) {
+      const out = missing({ item, qty }), row = el('div', 'bottle' + (out ? ' on' : '')), bq = el('div', 'qty');
+      const set = n => { if (n > 0) noBottle[item.id] = n; else delete noBottle[item.id]; save('noBottle', noBottle); renderCart(); };
+      const bb = (d, s, word) => { const b = el('button', '', s); b.setAttribute('aria-label', word + item.name); b.disabled = d < 0 ? !out : out >= qty; b.onclick = () => set(out + d); return b; };
+      bq.append(bb(-1, '−', 'One less without a bottle: '), el('b', '', out), bb(1, '+', 'One more without a bottle: '));
+      const t = el('div', 'n', 'No bottle'); t.append(el('small', '', rand(item.dep) + ' each'));
+      row.append(t, bq, el('div', 'p', rand(item.dep * out))); li.append(row);
+    }
     return li;
   }));
   $('noLines').hidden = lines.length > 0;
@@ -76,9 +96,10 @@ function renderChange() {
 function change(id, d) {
   const n = (cart[id] || 0) + d;
   if (n > 0) cart[id] = n; else delete cart[id];
+  if (noBottle[id] > n) { if (n > 0) noBottle[id] = n; else delete noBottle[id]; save('noBottle', noBottle); }
   save('cart', cart); renderCart();
 }
-function resetSale() { cart = {}; save('cart', cart); $('cash').value = ''; document.body.classList.remove('paying'); renderCart(); }
+function resetSale() { cart = {}; noBottle = {}; save('cart', cart); save('noBottle', noBottle); $('cash').value = ''; document.body.classList.remove('paying'); renderCart(); }
 
 $('grid').onclick = e => {
   const b = e.target.closest('.item'); if (!b) return;
@@ -106,21 +127,22 @@ for (const n of [5, 10, 20, 50, 100, 200]) {
 }
 
 $('clear').onclick = () => {
-  const old = cart, cash = $('cash').value; resetSale();
-  toast('Sale cleared', () => { cart = old; $('cash').value = cash; save('cart', cart); renderCart(); });
+  const old = cart, oldB = noBottle, cash = $('cash').value; resetSale();
+  toast('Sale cleared', () => { cart = old; noBottle = oldB; save('noBottle', noBottle); $('cash').value = cash; save('cart', cart); renderCart(); });
 };
 
 $('done').onclick = () => {
   const lines = cartLines(); if (!lines.length) return;
-  const sum = total(), given = cents($('cash').value), old = cart, cash = $('cash').value;
-  const sale = { t: Date.now(), total: sum, cash: isNaN(given) ? null : given, lines: lines.map(l => ({ name: l.item.name, price: l.item.price, qty: l.qty })) };
+  const sum = total(), given = cents($('cash').value), old = cart, oldB = noBottle, cash = $('cash').value;
+  const sale = { id: newId(), t: Date.now(), total: sum, cash: isNaN(given) ? null : given, lines: lines.flatMap(l => [{ name: l.item.name, price: l.item.price, qty: l.qty }, ...(missing(l) ? [{ name: 'Bottle deposit', price: l.item.dep, qty: missing(l) }] : [])]) };
   sales.push(sale);
   if (!save('sales', sales)) { sales.pop(); return; }
+  queue({ kind: 'sale', id: sale.id, data: sale }); saveOut(); syncNow();
   resetSale(); renderToday();
   if ($('search').value) { $('search').value = ''; renderGrid(); }
   toast(given > sum ? 'Give change ' + rand(given - sum) : 'Sold ' + rand(sum), () => {
-    sales = sales.filter(s => s !== sale); save('sales', sales);
-    cart = old; $('cash').value = cash; save('cart', cart); renderCart(); renderToday();
+    dropSale(sale);
+    cart = old; noBottle = oldB; save('noBottle', noBottle); $('cash').value = cash; save('cart', cart); renderCart(); renderToday();
   });
 };
 
@@ -129,7 +151,10 @@ const todays = () => sales.filter(s => dayKey(s.t) === dayKey(Date.now()));
 function renderToday() { $('todayTotal').textContent = rand(todays().reduce((s, x) => s + x.total, 0)); }
 const dayName = t => new Date(t).toLocaleDateString('en-ZA', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 // Shows one day in full. Without a day it shows today, with every earlier day listed below.
+let salesDay;
+const refreshSales = () => { const b = $('salesBody'), y = b.scrollTop; if (b.querySelector('[data-sure]')) return; renderSales(salesDay); b.scrollTop = y; };
 function renderSales(day) {
+  salesDay = day;
   const now = dayKey(Date.now()), key = day || now, isToday = key === now;
   const list = sales.filter(s => dayKey(s.t) === key), body = $('salesBody'), sum = el('div', 'sum');
   $('sTitle').textContent = isToday ? "Today's sales" : 'Sales history';
@@ -149,7 +174,7 @@ function renderSales(day) {
       const time = new Date(s.t).toLocaleTimeString('en-ZA', { hour: '2-digit', minute: '2-digit' });
       const r = rec(time, s.lines.map(l => l.qty + ' × ' + l.name).join(', '), rand(s.total));
       const b = el('button', 'text', 'Remove'); b.setAttribute('aria-label', 'Remove sale at ' + time);
-      b.onclick = () => { if (b.dataset.sure) { sales = sales.filter(x => x !== s); save('sales', sales); renderToday(); renderSales(day); } else { b.dataset.sure = 1; b.textContent = 'Sure?'; b.style.color = 'var(--red)'; } };
+      b.onclick = () => { if (b.dataset.sure) { dropSale(s); renderToday(); renderSales(day); } else { b.dataset.sure = 1; b.textContent = 'Sure?'; b.style.color = 'var(--red)'; } };
       r.append(b); body.append(r);
     }
   }
@@ -171,7 +196,7 @@ let editing = null; // id of the item being edited, or null for a new one
 $('fCat').append(...CATS.map(c => new Option(c, c)));
 
 function showView(id, title) {
-  for (const v of ['pList', 'pEdit', 'pPaste']) $(v).hidden = v !== id;
+  for (const v of ['pList', 'pEdit', 'pPaste', 'pBottles', 'pShare']) $(v).hidden = v !== id;
   $('pTitle').textContent = title;
   $('pBack').hidden = id === 'pList'; $('pClose').hidden = id !== 'pList';
 }
@@ -182,7 +207,7 @@ function renderCards() {
   const shown = items.filter(i => i.name.toLowerCase().includes(q)).sort((a, b) => a.name.localeCompare(b.name));
   $('cards').replaceChildren(...shown.map(i => {
     const b = el('button', 'card'), t = el('span', '', i.name);
-    t.append(el('small', '', i.cat || 'Home'));
+    t.append(el('small', '', (i.cat || 'Home') + (i.dep ? ', bottle ' + rand(i.dep) : '')));
     b.setAttribute('aria-label', 'Edit ' + i.name + ', ' + rand(i.price));
     b.append(t, el('b', '', rand(i.price)), el('i', '', 'Edit'));
     b.onclick = () => openEdit(i);
@@ -199,19 +224,31 @@ function openEdit(i) {
   $('fName').value = i ? i.name : (items.some(x => x.name.toLowerCase().includes($('pSearch').value.trim().toLowerCase())) ? '' : $('pSearch').value.trim());
   $('fPrice').value = i ? (i.price / 100).toFixed(2) : '';
   $('fCat').value = i?.cat || (tab === 'All' ? 'Home' : tab);
+  $('fDep').value = i?.dep ? (i.dep / 100).toFixed(2) : '';
   $('fErr').textContent = '';
   showView('pEdit', i ? 'Edit item' : 'Add an item');
   if (i) { $('fPrice').focus(); $('fPrice').select(); } else ($('fName').value ? $('fPrice') : $('fName')).focus();
 }
 
+function putItems(next, touched) {
+  if (!save('items', next)) return false;
+  items = next;
+  for (const id of touched) { const i = next.find(x => x.id === id); queue(i ? { kind: 'item', id, data: i } : { kind: 'item', id, deleted: true }); }
+  saveOut(); syncNow();
+  return true;
+}
 // Saves a new list straight away and offers Undo.
 function saveItems(next, msg) {
-  if (!save('items', next)) return false;
-  const before = items, cartBefore = { ...cart };
-  items = next;
+  const was = new Map(items.map(i => [i.id, i])), now = new Map(next.map(i => [i.id, i])), cartBefore = { ...cart };
+  const touched = [...new Set([...was.keys(), ...now.keys()])].filter(id => JSON.stringify(was.get(id)) !== JSON.stringify(now.get(id)));
+  if (!putItems(next, touched)) return false;
   for (const id of Object.keys(cart)) if (!items.some(i => i.id === id)) delete cart[id];
   save('cart', cart); renderGrid();
-  pMessage(msg, () => { items = before; cart = cartBefore; save('items', items); save('cart', cart); renderGrid(); renderCards(); pMessage('Change undone'); });
+  pMessage(msg, () => {
+    // Put back only what this change touched, so newer changes from other devices stay.
+    const cur = new Map(items.map(i => [i.id, i]));
+    for (const id of touched) if (was.has(id)) cur.set(id, was.get(id)); else cur.delete(id);
+    putItems([...cur.values()], touched); cart = { ...cartBefore, ...cart }; save('cart', cart); renderGrid(); renderCards(); pMessage('Change undone'); });
   return true;
 }
 let pUndoFn = null;
@@ -231,9 +268,11 @@ $('pEdit').onsubmit = e => {
   const fail = (m, f) => { $('fErr').textContent = m; f.focus(); };
   if (!name) return fail('Enter the item name.', $('fName'));
   if (!(price > 0)) return fail('Enter a price, like 12.50.', $('fPrice'));
+  const rawDep = $('fDep').value.trim(), dep = rawDep ? cents(rawDep) : 0;
+  if (isNaN(dep)) return fail('Check the bottle deposit, or leave it empty.', $('fDep'));
   if (items.some(i => i.id !== editing && i.name.toLowerCase() === name.toLowerCase())) return fail('You already have an item called ' + name + '.', $('fName'));
-  const ok = editing ? saveItems(items.map(i => i.id === editing ? { ...i, name, price, cat } : i), name + ' saved at ' + rand(price))
-    : saveItems([...items, { id: newId(), name, price, cat }], name + ' added at ' + rand(price));
+  const ok = editing ? saveItems(items.map(i => i.id === editing ? { ...i, name, price, cat, dep } : i), name + ' saved at ' + rand(price))
+    : saveItems([...items, { id: newId(), name, price, cat, dep }], name + ' added at ' + rand(price));
   if (ok) { if (!editing) $('pSearch').value = ''; showList(); }
 };
 $('fDelete').onclick = () => {
@@ -248,6 +287,34 @@ function parseLine(s) {
   m = s.match(/^R\s*(\d+(?:[.,]\d{1,2})?)[\s\-–:=,]+(.+)$/i);
   return m ? { name: m[2].trim(), price: cents(m[1]) } : null;
 }
+// ---- Bottle deposits ----
+$('openBottles').onclick = () => {
+  const set = items.filter(i => i.dep), first = !set.length;
+  $('bAll').value = ((set.length ? set[0].dep : BOTTLE_DEPOSIT) / 100).toFixed(2); $('bErr').textContent = '';
+  $('bRows').replaceChildren(...items.filter(i => i.cat === 'Drinks' || i.dep).sort((a, b) => a.name.localeCompare(b.name)).map(i => {
+    const r = el('div', 'bRow'), l = el('label'), c = el('input'), p = el('input', 'bAmt');
+    c.type = 'checkbox'; c.checked = first ? LIKELY_BOTTLES.includes(i.name) : !!i.dep; r.dataset.id = i.id;
+    p.inputMode = 'decimal'; p.placeholder = '0.00'; p.setAttribute('aria-label', 'Deposit for ' + i.name);
+    p.value = i.dep ? (i.dep / 100).toFixed(2) : c.checked ? $('bAll').value : ''; p.hidden = !c.checked;
+    c.onchange = () => { p.hidden = !c.checked; p.value = c.checked ? $('bAll').value : ''; };
+    l.append(c, el('span', '', i.name)); r.append(l, p); return r;
+  }));
+  showView('pBottles', 'Bottle deposits');
+  $('pBottles').querySelector('.dlgBody').scrollTop = 0;
+};
+$('bAll').oninput = () => { $('bErr').textContent = ''; for (const r of $('bRows').children) if (r.querySelector('[type=checkbox]').checked) r.querySelector('.bAmt').value = $('bAll').value; };
+$('bSave').onclick = () => {
+  const deps = {};
+  for (const r of $('bRows').children) {
+    if (!r.querySelector('[type=checkbox]').checked) { deps[r.dataset.id] = 0; continue; }
+    const p = r.querySelector('.bAmt'), v = cents(p.value);
+    if (!(v > 0)) { const f = $('bAll').value.trim() ? p : $('bAll'); $('bErr').textContent = 'Enter the deposit amount for each ticked drink.'; f.focus(); return; }
+    deps[r.dataset.id] = v;
+  }
+  const n = Object.values(deps).filter(Boolean).length;
+  if (saveItems(items.map(i => i.id in deps ? { ...i, dep: deps[i.id] } : i), n ? 'Bottle deposit set on ' + n + (n === 1 ? ' drink' : ' drinks') : 'Bottle deposits turned off')) showList();
+};
+
 $('openPaste').onclick = () => { $('paste').value = ''; $('pasteErr').textContent = ''; showView('pPaste', 'Paste a list'); };
 $('readPaste').onclick = () => {
   const bad = [], next = items.map(i => ({ ...i })); let added = 0, changed = 0;
