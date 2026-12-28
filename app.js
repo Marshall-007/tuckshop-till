@@ -50,22 +50,36 @@ const missing = l => l.item.dep ? Math.min(noBottle[l.item.id] || 0, l.qty) : 0;
 const total = () => cartLines().reduce((s, l) => s + l.item.price * l.qty + (l.item.dep || 0) * missing(l), 0) + extras.reduce((s, x) => s + x.amount + x.fee, 0);
 const dayKey = t => new Date(t).toDateString();
 
-function toast(msg, undo) {
+function toast(msg, undo, big) {
   clearTimeout(toastTimer); undoFn = undo || null;
-  $('toastMsg').textContent = msg; $('undo').hidden = !undo; $('toast').hidden = false;
-  toastTimer = setTimeout(() => { $('toast').hidden = true; }, 6000);
+  $('toastMsg').textContent = msg; $('undo').hidden = !undo; $('toast').classList.toggle('bigToast', !!big); $('toast').hidden = false;
+  toastTimer = setTimeout(() => { $('toast').hidden = true; }, big ? 60000 : 6000); // money to hand over stays until the next customer
 }
 $('undo').onclick = () => { const f = undoFn; $('toast').hidden = true; if (f) f(); };
 
+// Best sellers go first so they never need scrolling. The order is fixed for the day, so tiles don't move while selling.
+let sellers = { day: '', ids: [] };
+function topSellers() {
+  const today = dayKey(Date.now());
+  if (sellers.day === today && sellers.ids.length) return sellers.ids.filter(id => items.some(i => i.id === id));
+  const from = Date.now() - 30 * 86400000, count = {}, start = new Date().setHours(0, 0, 0, 0);
+  for (let k = sales.length - 1; k >= 0 && sales[k].t > from; k--) if (sales[k].t < start) for (const l of sales[k].lines) count[l.name] = (count[l.name] || 0) + 1; // how many sales it was in
+  const ids = items.filter(i => count[i.name]).sort((a, b) => count[b.name] - count[a.name]).slice(0, 12).map(i => i.id);
+  sellers = { day: today, ids: ids.length >= 3 ? ids : [] };
+  return sellers.ids;
+}
+let last = [];                             // what was tapped, latest at the end, for taking off mistakes
 function renderGrid() {
   const q = $('search').value.trim().toLowerCase();
   const shown = items.filter(i => q ? i.name.toLowerCase().includes(q) : tab === 'All' || i.cat === tab); // search looks in every category
   for (const b of $('tabs').children) b.setAttribute('aria-pressed', !q && b.textContent === tab);
-  $('grid').replaceChildren(...shown.map(i => {
+  const best = !q && tab === 'All' ? topSellers() : [];
+  const tile = i => {
     const b = el('button', 'item'); b.dataset.id = i.id;
     b.append(el('span', '', i.name), el('b', '', rand(i.price)));
     return b;
-  }));
+  };
+  $('grid').replaceChildren(...(best.length ? [el('h2', 'gh', 'Most sold'), ...best.map(id => tile(items.find(i => i.id === id))), el('h2', 'gh', 'All items')] : []), ...shown.map(tile));
   $('empty').hidden = items.length > 0;
   $('finder').hidden = !items.length;
   $('noMatch').hidden = !items.length || shown.length > 0;
@@ -74,7 +88,7 @@ function renderGrid() {
 
 function renderCart() {
   const lines = cartLines(), sum = total();
-  for (const b of $('grid').children) {
+  for (const b of $('grid').querySelectorAll('.item')) {
     const n = cart[b.dataset.id] || 0;
     b.classList.toggle('on', n > 0);
     let badge = b.querySelector('i');
@@ -107,6 +121,8 @@ function renderCart() {
   $('total').textContent = $('barTotal').textContent = rand(sum);
   const n = lines.reduce((s, l) => s + l.qty, 0) + extras.length;
   $('barCount').textContent = n + (n === 1 ? ' item' : ' items');
+  last = last.filter(id => cart[id]);
+  const l = items.find(i => i.id === last.at(-1)); $('barLast').textContent = l ? l.name : ''; $('barBack').hidden = !l;
   $('bar').hidden = !n;
   renderChange();
 }
@@ -122,6 +138,7 @@ function renderChange() {
   $('changeRow').classList.toggle('short', !!bad || diff < 0);
   $('changeLabel').textContent = bad ? 'Check the cash amount' : diff < 0 ? 'Still short' : 'Change';
   $('change').textContent = bad ? '' : rand(Math.abs(diff));
+  $('cashClear').hidden = !raw;
   $('done').disabled = !hasSale() || !!bad || diff < 0;
 }
 
@@ -131,11 +148,30 @@ function change(id, d) {
   if (noBottle[id] > n) { if (n > 0) noBottle[id] = n; else delete noBottle[id]; save('noBottle', noBottle); }
   save('cart', cart); renderCart();
 }
-function resetSale() { cart = {}; noBottle = {}; extras = []; save('extras', extras); save('cart', cart); save('noBottle', noBottle); $('cash').value = ''; document.body.classList.remove('paying'); renderCart(); }
+function resetSale() { last = []; cart = {}; noBottle = {}; extras = []; save('extras', extras); save('cart', cart); save('noBottle', noBottle); $('cash').value = ''; document.body.classList.remove('paying'); renderCart(); }
 
+function addItem(id) {
+  if (!hasSale()) $('toast').hidden = true; // next customer has started
+  last.push(id); change(id, 1);
+  try { navigator.vibrate?.(12); } catch {}
+}
+$('barBack').onclick = () => { const id = last.pop(); if (id) change(id, -1); };
+$('cashClear').onclick = () => { $('cash').value = ''; renderChange(); };
+$('cash').onfocus = () => $('cash').select();
+const goHome = () => { tab = 'All'; $('search').value = ''; renderGrid(); $('shop').scrollTop = 0; };
+// On a laptop: just type to search, Enter adds the first match, Escape clears.
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]') || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return;
+  if (e.key.length === 1 && /[a-z]/i.test(e.key)) $('search').focus();
+});
+$('search').onkeydown = e => {
+  if (e.key === 'Escape') goHome();
+  if (e.key !== 'Enter' || !$('search').value.trim()) return;
+  const b = $('grid').querySelector('.item'); if (b) { addItem(b.dataset.id); $('search').select(); }
+};
 $('grid').onclick = e => {
   const b = e.target.closest('.item'); if (!b) return;
-  change(b.dataset.id, 1);
+  addItem(b.dataset.id);
   $('lines').lastElementChild?.scrollIntoView({ block: 'nearest' });
 };
 $('search').oninput = () => { renderGrid(); $('shop').scrollTop = 0; };
@@ -147,7 +183,7 @@ for (const c of ['All', ...CATS]) {
 }
 $('cash').oninput = renderChange;
 $('cash').onkeydown = e => { if (e.key === 'Enter' && !$('done').disabled) $('done').click(); };
-$('bar').onclick = () => document.body.classList.add('paying');
+$('barPay').onclick = () => document.body.classList.add('paying');
 $('closeSale').onclick = () => document.body.classList.remove('paying');
 
 // Tapping notes adds them up: R50 then R20 = R70.
@@ -174,11 +210,12 @@ $('done').onclick = () => {
   if (!save('sales', sales)) { sales.pop(); return; }
   queue({ kind: 'sale', id: sale.id, data: sale }); saveOut(); syncNow();
   resetSale(); renderToday();
-  if ($('search').value) { $('search').value = ''; renderGrid(); }
+  goHome();
   toast(out ? 'Give ' + rand(out) + ' cash' : given > sum ? 'Give change ' + rand(given - sum) : 'Sold ' + rand(sum), () => {
     dropSale(sale);
     cart = old; extras = oldX; save('extras', extras); noBottle = oldB; save('noBottle', noBottle); $('cash').value = cash; save('cart', cart); renderCart(); renderToday();
-  });
+  }, out || given > sum);
+  updateIfIdle();
 };
 
 // ---- Sales ----
@@ -353,7 +390,8 @@ function renderService() {
   return ok ? { id: newId(), type: svc, amount: a, fee } : null;
 }
 $('svcAmt').oninput = renderService;
-$('svcForm').onsubmit = e => { e.preventDefault(); const x = renderService(); if (!x) return; extras.push(x); save('extras', extras); $('svcDlg').close(); renderCart(); $('lines').lastElementChild?.scrollIntoView({ block: 'nearest' }); };
+$('svcForm').onsubmit = e => { e.preventDefault(); const x = renderService(); if (!x) return; if (!hasSale()) $('toast').hidden = true;
+  const alone = !hasSale(); extras.push(x); save('extras', extras); $('svcDlg').close(); renderCart(); if (alone || x.type === 'cashback') document.body.classList.add('paying'); $('lines').lastElementChild?.scrollIntoView({ block: 'nearest' }); };
 
 function feeRow(box, r) {
   const d = el('div', 'fRow'), t = el('input', 'to'), f = el('input', 'fee'), x = el('button', '', '×');
@@ -441,6 +479,18 @@ $('copyList').onclick = async () => {
 document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
 document.addEventListener('visibilitychange', () => { if (!document.hidden) renderToday(); });
 renderGrid(); renderToday();
-setInterval(renderToday, 20000); // the day rolls over at midnight even if the till stays open
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+setInterval(() => { renderToday(); if (sellers.day !== dayKey(Date.now()) && !hasSale() && !$('search').value) renderGrid(); updateIfIdle(); }, 20000); // the day rolls over at midnight even if the till stays open
+// New versions download in the background and switch over only between customers.
+let updateReady = false;
+function updateIfIdle() {
+  if (updateReady && !hasSale() && !$('cash').value && !$('search').value && $('toast').hidden && !document.querySelector('dialog[open]')) { updateReady = false; location.reload(); }
+}
+if ('serviceWorker' in navigator) {
+  const had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) { updateReady = true; updateIfIdle(); } });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => {
+    const check = () => r.update().catch(() => {});
+    setInterval(check, 30 * 60000); document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+  }).catch(() => {});
+}
 if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});

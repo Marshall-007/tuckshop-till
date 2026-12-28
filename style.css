@@ -107,9 +107,12 @@ textarea,.form input,.form select{font:inherit;color:inherit;width:100%;border:1
   #grid{grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:8px}
   .item{min-height:96px;padding:10px}.item span{font-size:15px}.item b{font-size:18px}
   header{padding-left:12px;padding-right:12px}.ghost{padding:0 11px}
-  #bar{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));display:flex;align-items:center;gap:12px;min-height:64px;padding:0 10px 0 18px;background:var(--ink);color:#fff;border-radius:16px;box-shadow:0 6px 24px #17233d55}
-  #bar strong{font-size:26px;margin-left:auto}
-  .go{background:var(--sun);color:var(--ink);font-weight:700;font-size:18px;padding:10px 22px;border-radius:10px}
+  #bar{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));display:flex;align-items:center;gap:10px;min-height:64px;padding:0 8px;background:var(--ink);color:#fff;border-radius:16px;box-shadow:0 6px 24px #17233d55}
+  #bar strong{font-size:clamp(21px,6.4vw,26px);margin-left:auto}
+  #barBack{width:48px;height:48px;background:#2a3858;font-weight:700;font-size:18px;flex:none}
+  #barInfo{min-width:0;flex:1 1 0;line-height:1.25}#barInfo span,#barInfo small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #barInfo small{color:#c3ccdf;font-size:13px}
+  .go{background:var(--sun);color:var(--ink);font-weight:700;font-size:18px;padding:0 20px;min-height:48px;border-radius:10px;flex:none}
   #sale{display:none;position:fixed;inset:0;z-index:20;border:0;padding-top:env(safe-area-inset-top)}
   .paying #sale{display:flex}
   #closeSale{display:block}
@@ -158,3 +161,9 @@ h1 small.wait{color:var(--sun)}
 .form .fRow input{height:48px;text-align:right;padding:0 10px;min-width:0}
 .fRow button{height:44px;font-size:22px;color:var(--soft)}
 @media(max-width:699px){#services{gap:4px}#services button{font-size:clamp(13px,3.9vw,15px);padding:0 2px}}
+.gh{grid-column:1/-1;font-size:15px;color:var(--soft);margin-top:2px}
+.gh~.gh{margin-top:10px}
+.cashRow label{margin-right:auto}
+.bigToast{font-size:22px;background:var(--green)!important;padding:10px 10px 10px 20px!important}
+.bigToast button{font-size:16px}
+@media(max-width:699px){.bigToast{left:12px!important;right:12px;transform:none!important;width:auto!important;justify-content:space-between}}

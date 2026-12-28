@@ -46,6 +46,7 @@
       <div id="cardNote" hidden><div><span>Charge on card</span><b id="cardCharge"></b></div><div><span>Then give cash</span><b id="cardGive"></b></div></div>
       <div class="cashRow" id="cashRow">
         <label for="cash">Cash given</label>
+        <button id="cashClear" class="text" hidden>Clear</button>
         <input id="cash" inputmode="decimal" placeholder="0.00" autocomplete="off">
       </div>
       <div class="notes" id="notes"></div>
@@ -55,7 +56,7 @@
   </aside>
 </main>
 
-<button id="bar" hidden><span id="barCount"></span><strong id="barTotal"></strong><span class="go">Pay</span></button>
+<div id="bar" hidden><button id="barBack" aria-label="Take off the last item">−1</button><div id="barInfo"><span id="barCount"></span><small id="barLast"></small></div><strong id="barTotal"></strong><button id="barPay" class="go">Pay</button></div>
 
 <dialog id="pricesDlg" aria-labelledby="pTitle">
   <div class="dlgHead"><h2 id="pTitle">Items and prices</h2><button class="text" id="pBack" hidden>Back</button><button class="text" id="pClose" data-close>Close</button></div>
