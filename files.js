@@ -178,17 +178,17 @@ async function giveFile(blob, name) {
 const itemRows = () => [['Item', 'Category', 'Price', 'Bottle deposit'], ...[...items].sort((a, b) => a.name.localeCompare(b.name)).map(i => [i.name, i.cat || 'Home', money(i.price), i.dep ? money(i.dep) : ''])];
 const serviceRows = () => [['Service', 'Amount (cashback: up to)', 'Customer pays', 'Fee'], ...Object.keys(SERVICES).flatMap(k => feeList(k).map(r => [SERVICES[k], money(r.to), k === 'cashback' ? '' : money(r.to + r.fee), money(r.fee)]))];
 function salesRows(list) {
-  const cat = new Map(items.map(i => [i.name, i.cat])), rows = [['Date', 'Time', 'Sale', 'Item', 'Type', 'Quantity', 'Price each', 'Amount', 'Cashback given out']];
+  const cat = new Map(items.map(i => [i.name, i.cat])), rows = [['Date', 'Time', 'Sale', 'Item', 'Type', 'Quantity', 'Price each', 'Amount', 'Cashback given out', 'Paid by']];
   list.forEach((s, n) => { for (const l of s.lines) {
     const cb = l.svc === 'cashback', type = cb ? 'Cashback' : summariseLine(l, cat);
-    rows.push([day(s.t), new Date(s.t).toLocaleTimeString('en-ZA', { hour: '2-digit', minute: '2-digit' }), n + 1, l.name, type, l.qty, cb ? '' : money(l.price), cb ? '' : money(l.price * l.qty), cb ? money(l.price) : '']);
+    rows.push([day(s.t), new Date(s.t).toLocaleTimeString('en-ZA', { hour: '2-digit', minute: '2-digit' }), n + 1, l.name, type, l.qty, cb ? '' : money(l.price), cb ? '' : money(l.price * l.qty), cb ? money(l.price) : '', paidBy(s)]);
   } });
   return rows;
 }
 function dayRows(list) {
   const days = new Map(); for (const s of list) { const k = dayKey(s.t); if (!days.has(k)) days.set(k, []); days.get(k).push(s); }
   const sums = [...days.values()].map(l => [l[0].t, summarise(l)]), used = GROUPS.filter(g => sums.some(([, s]) => s.groups.some(x => x[0] === g)));
-  return [['Date', 'Number of sales', 'Sales total', ...used, 'Cashback given out', 'Charged on card with cashback'], ...sums.map(([t, s]) => [day(t), s.n, money(s.total), ...used.map(g => money(s.groups.find(x => x[0] === g)?.[1] || 0)), money(s.cb.out), money(s.cb.card)])];
+  return [['Date', 'Number of sales', 'Sales total', 'Cash', 'Card', ...used, 'Cashback given out', 'Charged on card with cashback'], ...sums.map(([t, s]) => [day(t), s.n, money(s.total), money(s.pay.cash), money(s.pay.card), ...used.map(g => money(s.groups.find(x => x[0] === g)?.[1] || 0)), money(s.cb.out), money(s.cb.card)])];
 }
 const stamp = (t = Date.now()) => { const d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 const salesBook = list => [{ name: 'Daily totals', rows: dayRows(list) }, { name: 'Every sale', rows: salesRows(list) }];

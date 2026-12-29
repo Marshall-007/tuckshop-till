@@ -7,7 +7,7 @@ let shop = load('shop', null);          // {code, rev}
 if (shop && !load('knowsSettings', false)) { shop.rev = 0; save('shop', shop); }
 save('knowsSettings', true);
 let out = load('outbox', {});           // changes not sent yet: 'item:id' or 'sale:id' -> record
-let syncing = false, syncState = '';
+let syncing = false, syncState = '', fails = 0, waitTill = 0;
 
 const queue = rec => { if (shop) out[rec.kind + ':' + rec.id] = { ...rec, n: newId() }; };
 const saveOut = () => save('outbox', out);
@@ -61,8 +61,8 @@ async function syncNow() {
       shop.rev = res.rev; save('shop', shop);
       if (!res.more && !Object.keys(out).length) break;
     }
-    setState('ok');
-  } catch (e) { setState(e.refused ? 'refused' : 'wait'); }
+    fails = 0; setState('ok');
+  } catch (e) { if (++fails >= 3) waitTill = Date.now() + 25000; setState(e.refused ? 'refused' : 'wait'); }
   syncing = false;
 }
 
@@ -129,7 +129,7 @@ if (syncReady) {
   };
   fromLink(); addEventListener('hashchange', fromLink);
   syncNow();
-  setInterval(() => { if (!document.hidden) syncNow(); }, 5000);
+  setInterval(() => { if (!document.hidden && (!fails || Date.now() > waitTill)) syncNow(); }, 5000); // without internet it tries less often, to save the battery
   addEventListener('online', syncNow);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) syncNow(); });
 }

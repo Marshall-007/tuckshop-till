@@ -130,19 +130,30 @@ function renderCart() {
   renderChange();
 }
 
+// How this customer pays: all cash, all card, or part cash with the rest on card.
+let payBy = 'cash', split = false;
+const setPayBy = p => { payBy = p; split = false; $('cash').value = ''; renderChange(); };
+for (const b of $('payBy').children) b.onclick = () => setPayBy(b.dataset.pay);
+$('split').onclick = () => { split = true; renderChange(); };
+
 function renderChange() {
-  const out = cashOut();
-  for (const id of ['cashRow', 'notes', 'changeRow']) $(id).hidden = out > 0;
-  $('cardNote').hidden = !out;
-  $('done').textContent = out ? 'Card approved, next customer' : 'Done, next customer';
-  if (out) { $('cash').value = ''; $('cardCharge').textContent = rand(total()); $('cardGive').textContent = rand(out); $('done').disabled = false; return; }
+  const out = cashOut(), card = out > 0 || payBy === 'card';
+  $('payBy').hidden = out > 0;
+  for (const b of $('payBy').children) b.setAttribute('aria-pressed', b.dataset.pay === payBy);
+  for (const id of ['cashRow', 'notes', 'changeRow']) $(id).hidden = card;
+  $('cardNote').hidden = !card; $('cardGiveRow').hidden = !out; $('split').hidden = true;
+  $('done').textContent = card ? 'Card approved, next customer' : 'Done, next customer';
+  if (card) { $('cash').value = ''; split = false; $('cardCharge').textContent = rand(total()); $('cardGive').textContent = rand(out); $('done').disabled = !hasSale(); return; }
   const raw = $('cash').value.trim(), sum = total(), given = cents(raw);
   const bad = raw && isNaN(given), diff = raw && !bad ? given - sum : 0;
-  $('changeRow').classList.toggle('short', !!bad || diff < 0);
-  $('changeLabel').textContent = bad ? 'Check the cash amount' : diff < 0 ? 'Still short' : 'Change';
+  if (!(given > 0 && diff < 0)) split = false;
+  $('changeRow').classList.toggle('short', !!bad || (diff < 0 && !split));
+  $('changeLabel').textContent = bad ? 'Check the cash amount' : split ? 'Charge on card' : diff < 0 ? 'Still short' : 'Change';
   $('change').textContent = bad ? '' : rand(Math.abs(diff));
   $('cashClear').hidden = !raw;
-  $('done').disabled = !hasSale() || !!bad || diff < 0;
+  $('split').hidden = !(given > 0 && diff < 0) || split; $('split').textContent = 'Put the other ' + rand(-diff) + ' on card';
+  if (split) $('done').textContent = 'Card approved, next customer';
+  $('done').disabled = !hasSale() || !!bad || (diff < 0 && !split);
 }
 
 function change(id, d) {
@@ -151,7 +162,7 @@ function change(id, d) {
   if (noBottle[id] > n) { if (n > 0) noBottle[id] = n; else delete noBottle[id]; save('noBottle', noBottle); }
   save('cart', cart); renderCart();
 }
-function resetSale() { last = []; cart = {}; noBottle = {}; extras = []; save('extras', extras); save('cart', cart); save('noBottle', noBottle); $('cash').value = ''; document.body.classList.remove('paying'); renderCart(); }
+function resetSale() { last = []; cart = {}; noBottle = {}; extras = []; save('extras', extras); save('cart', cart); save('noBottle', noBottle); $('cash').value = ''; payBy = 'cash'; split = false; document.body.classList.remove('paying'); renderCart(); }
 
 function addItem(id) {
   if (!hasSale()) $('toast').hidden = true; // next customer has started
@@ -198,25 +209,26 @@ for (const n of [5, 10, 20, 50, 100, 200]) {
 }
 
 $('clear').onclick = () => {
-  const old = cart, oldB = noBottle, oldX = extras, cash = $('cash').value; resetSale();
-  toast('Sale cleared', () => { cart = old; extras = oldX; save('extras', extras); noBottle = oldB; save('noBottle', noBottle); $('cash').value = cash; save('cart', cart); renderCart(); });
+  const old = cart, oldB = noBottle, oldX = extras, cash = $('cash').value, oldP = payBy, oldS = split; resetSale();
+  toast('Sale cleared', () => { cart = old; extras = oldX; save('extras', extras); noBottle = oldB; save('noBottle', noBottle); $('cash').value = cash; payBy = oldP; split = oldS; save('cart', cart); renderCart(); });
 };
 
 $('done').onclick = () => {
   const lines = cartLines(); if (!hasSale()) return;
   const out = cashOut(), oldX = extras;
-  const sum = total(), given = cents($('cash').value), old = cart, oldB = noBottle, cash = $('cash').value;
+  const sum = total(), given = cents($('cash').value), old = cart, oldB = noBottle, cash = $('cash').value, oldP = payBy, oldS = split;
+  const onCard = out || payBy === 'card' ? true : split ? sum - given : 0; // true: all of it, or the part in cents
   const sale = { id: newId(), t: Date.now(), total: sum, cash: isNaN(given) ? null : given, lines: lines.flatMap(l => [{ name: l.item.name, price: l.item.price, qty: l.qty }, ...(missing(l) ? [{ name: 'Bottle deposit', price: l.item.dep, qty: missing(l) }] : [])]).concat(extras.flatMap(x => x.type !== 'cashback' ? [{ name: svcName(x), price: x.amount + x.fee, qty: 1, face: x.amount }] : [
     { name: SERVICES[x.type], price: x.amount, qty: 1, svc: x.type }, ...(x.fee ? [{ name: SERVICES[x.type] + ' fee', price: x.fee, qty: 1 }] : [])])),
-    ...(out ? { out, card: true } : {}) };
+    ...(out ? { out } : {}), ...(onCard ? { card: onCard } : {}) };
   sales.push(sale);
   if (!save('sales', sales)) { sales.pop(); return; }
   queue({ kind: 'sale', id: sale.id, data: sale }); saveOut(); syncNow();
   resetSale(); renderToday();
   goHome();
-  toast(out ? 'Give ' + rand(out) + ' cash' : given > sum ? 'Give change ' + rand(given - sum) : 'Sold ' + rand(sum), () => {
+  toast(out ? 'Give ' + rand(out) + ' cash' : given > sum ? 'Give change ' + rand(given - sum) : onCard === true ? 'Sold ' + rand(sum) + ' on card' : onCard ? 'Sold ' + rand(given) + ' cash, ' + rand(onCard) + ' card' : 'Sold ' + rand(sum), () => {
     dropSale(sale);
-    cart = old; extras = oldX; save('extras', extras); noBottle = oldB; save('noBottle', noBottle); $('cash').value = cash; save('cart', cart); renderCart(); renderToday();
+    cart = old; extras = oldX; save('extras', extras); noBottle = oldB; save('noBottle', noBottle); $('cash').value = cash; payBy = oldP; split = oldS; save('cart', cart); renderCart(); renderToday();
   }, out || given > sum);
   updateIfIdle();
 };
@@ -237,6 +249,8 @@ function period(mode, t, step = 0) {
   return [new Date(y, m, n + step), new Date(y, m, n + step + 1)];
 }
 const salesIn = ([from, to]) => sales.filter(s => s.t >= from && s.t < to);
+const cardPart = s => s.card === true ? s.total : s.card || 0; // how much of a sale was charged on card
+const paidBy = s => { const c = cardPart(s); return !c ? 'Cash' : c >= s.total ? 'Card' : 'Cash ' + rand(s.total - c) + ', card ' + rand(c); };
 const sumNet = l => l.reduce((s, x) => s + net(x), 0);
 function periodName(mode, [from, to]) {
   if (mode === 'month') return fmtDay(from, { month: 'long', year: 'numeric' });
@@ -254,8 +268,9 @@ function summariseLine(l, cat) {
 }
 // Splits a list of sales into groups that add up exactly to the sales total.
 function summarise(list) {
-  const cat = new Map(items.map(i => [i.name, i.cat])), groups = {}, sold = {}, cb = { out: 0, fee: 0, card: 0, n: 0 };
+  const cat = new Map(items.map(i => [i.name, i.cat])), groups = {}, sold = {}, cb = { out: 0, fee: 0, card: 0, n: 0 }, pay = { cash: 0, card: 0, machine: 0 };
   for (const s of list) {
+    const c = cardPart(s); pay.machine += c; pay.card += c - (s.out || 0); pay.cash += s.total - c; // cash + card = the sales total
     if (s.out) { cb.out += s.out; cb.card += s.total; cb.n++; }
     for (const l of s.lines) {
       if (l.svc === 'cashback') continue;
@@ -265,7 +280,13 @@ function summarise(list) {
       groups[g] = (groups[g] || 0) + c;
     }
   }
-  return { total: sumNet(list), n: list.length, cb, groups: GROUPS.filter(g => groups[g]).map(g => [g, groups[g]]), sold: Object.entries(sold).sort((a, b) => b[1].q - a[1].q || b[1].c - a[1].c) };
+  return { total: sumNet(list), n: list.length, cb, pay, groups: GROUPS.filter(g => groups[g]).map(g => [g, groups[g]]), sold: Object.entries(sold).sort((a, b) => b[1].q - a[1].q || b[1].c - a[1].c) };
+}
+// Puts right a sale that was saved with the wrong way of paying.
+function setPaid(s, card) {
+  const { card: _, ...rest } = s, fixed = card ? { ...rest, cash: null, card: true } : rest, next = sales.map(x => x.id === s.id ? fixed : x);
+  if (!save('sales', next)) return;
+  sales = next; queue({ kind: 'sale', id: s.id, data: fixed }); saveOut(); syncNow();
 }
 const saleText = s => s.lines.filter(l => l.name !== 'Cashback fee').map(l => l.svc ? l.name + ' ' + short(l.price) : (l.qty > 1 ? l.qty + ' × ' : '') + l.name).join(', ');
 
@@ -288,6 +309,10 @@ function renderSales() {
   add(hero);
   if (!list.length) { add(el('p', 'quiet', isNow ? 'No sales yet.' : 'No sales on record.')); $('histFoot').hidden = true; return; }
   $('histFoot').hidden = false;
+
+  head('How customers paid');
+  add(row('Cash', '', rand(sum.pay.cash)), row('Card', sum.cb.n ? 'Card machine should show ' + rand(sum.pay.machine) + ', with cashback' : '', rand(sum.pay.card)));
+  if (sum.cb.n) add(row('Cash left from sales', 'Cash sales minus the cashback you gave out', (sum.pay.cash < sum.cb.out ? '−' : '') + rand(Math.abs(sum.pay.cash - sum.cb.out))));
 
   if (mode !== 'day') {
     head('Day by day');
@@ -320,17 +345,20 @@ function renderSales() {
   for (const s of [...list].reverse()) {
     const time = new Date(s.t).toLocaleTimeString('en-ZA', { hour: '2-digit', minute: '2-digit' }), open = hist.open === s.id;
     const b = el('button', 'saleRow'); b.setAttribute('aria-expanded', open);
-    b.append(el('time', '', time), el('span', '', saleText(s)), el('b', '', rand(s.total)));
+    const what = el('span', '', saleText(s)); if (cardPart(s)) what.append(el('small', '', cardPart(s) >= s.total ? 'Card' : 'Cash and card'));
+    b.append(el('time', '', time), what, el('b', '', rand(s.total)));
     b.onclick = () => { hist.open = open ? null : s.id; hist.sure = null; refreshSales(); };
     add(b);
     if (!open) continue;
     const box = el('div', 'saleBox');
     for (const l of s.lines) box.append(row((l.qty > 1 ? l.qty + ' × ' : '') + l.name, l.qty > 1 ? rand(l.price) + ' each' : '', rand(l.price * l.qty)));
     if (s.out) box.append(row('Charged on card', '', rand(s.total)), row('Cash given to customer', '', rand(s.out)));
+    else if (cardPart(s)) { if (cardPart(s) < s.total) box.append(row('Paid in cash', '', rand(s.total - cardPart(s)))); box.append(row('Paid on card', '', rand(cardPart(s)))); }
     else if (s.cash != null) box.append(row('Cash received', '', rand(s.cash)), row('Change given', '', rand(s.cash - s.total)));
     const x = el('button', 'text remove', hist.sure === s.id ? 'Tap again to remove it' : 'Remove this sale');
     x.setAttribute('aria-label', x.textContent + ', ' + time);
     x.onclick = () => { if (hist.sure === s.id) { hist.open = hist.sure = null; dropSale(s); renderToday(); } else hist.sure = s.id; refreshSales(); };
+    if (!s.out && (!s.card || s.card === true)) { const m = el('button', 'text', s.card ? 'This was cash, not card' : 'This was card, not cash'); m.onclick = () => { setPaid(s, !s.card); refreshSales(); }; box.append(m); }
     box.append(x); add(box);
   }
 }
@@ -339,7 +367,7 @@ $('histPrev').onclick = () => showPeriod(hist.mode, +period(hist.mode, hist.at, 
 $('histNext').onclick = () => showPeriod(hist.mode, Math.min(+period(hist.mode, hist.at, 1)[0], Date.now()));
 $('histSend').onclick = async () => {
   const range = period(hist.mode, hist.at), s = summarise(salesIn(range));
-  const text = ['Tuck Shop, ' + periodName(hist.mode, range), 'Sales: ' + rand(s.total) + ' (' + plural(s.n, 'sale') + ')', '', ...s.groups.map(([g, c]) => g + ': ' + rand(c)),
+  const text = ['Tuck Shop, ' + periodName(hist.mode, range), 'Sales: ' + rand(s.total) + ' (' + plural(s.n, 'sale') + ')', 'Cash: ' + rand(s.pay.cash), 'Card: ' + rand(s.pay.card), '', ...s.groups.map(([g, c]) => g + ': ' + rand(c)),
     ...(s.cb.n ? ['', 'Cashback given out: ' + rand(s.cb.out), 'Charged on card for those sales: ' + rand(s.cb.card)] : []), ...(s.sold.length ? ['', 'Top sellers:', ...s.sold.slice(0, 5).map(([n, x]) => x.q + ' × ' + n)] : [])].join('\n');
   const say = m => { $('histSend').textContent = m; setTimeout(() => { $('histSend').textContent = 'Send summary'; }, 2500); };
   try { if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ text }); else { await navigator.clipboard.writeText(text); say('Copied, now paste it'); } }
@@ -578,9 +606,43 @@ function updateIfIdle() {
 if ('serviceWorker' in navigator) {
   const had = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) { updateReady = true; updateIfIdle(); } });
-  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => {
-    const check = () => r.update().catch(() => {});
-    setInterval(check, 30 * 60000); document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
-  }).catch(() => {});
+  const check = () => navigator.serviceWorker.getRegistration().then(r => r?.update()).catch(() => {});
+  check(); setInterval(check, 30 * 60000); document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
 }
+
+// ---- Working without internet ----
+// The till only opens without internet once the whole app is saved on the device. Until then it says so and keeps trying.
+const asApp = matchMedia('(display-mode: standalone)').matches || !!navigator.standalone;
+const canSave = 'serviceWorker' in navigator && 'caches' in window && !/; wv\)|FBAN|FBAV|Instagram/.test(navigator.userAgent);
+let offlineOk = null, wasWaiting = false, installAsk = null;
+async function checkSaved() {
+  let ok = false;
+  if (canSave) try {
+    const r = await navigator.serviceWorker.getRegistration();
+    ok = !!(r?.active && await caches.match('./'));
+    if (!ok && !r?.installing && !r?.waiting) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
+  } catch { /* counts as not saved */ }
+  offlineOk = ok; showStrip();
+  if (!ok && canSave) setTimeout(checkSaved, wasWaiting ? 4000 : 1500);
+}
+function showStrip() {
+  if (offlineOk === null) return;
+  $('offState').textContent = offlineOk ? 'Saved on this device. Opens without internet.' : 'Not saved for use without internet yet.';
+  $('offState').className = offlineOk ? '' : 'wait';
+  const s = $('strip'), offer = offlineOk && installAsk && !asApp && !load('noInstall', false);
+  let msg = '';
+  if (!canSave) msg = 'To use the till without internet, open this page in Chrome or Safari.';
+  else if (!offlineOk) { if (wasWaiting) msg = navigator.onLine ? 'Keep the till open. Saving it so it works without internet.' : 'Not saved yet. Connect to the internet once so the till can work without it.'; else wasWaiting = true; }
+  else if (wasWaiting === 'shown') msg = 'Ready. The till now works without internet.' + (offer ? ' Add it to your home screen?' : '');
+  else if (offer) msg = 'Add the till to your home screen, so it is easy to open without internet.';
+  if (msg && !offlineOk) wasWaiting = 'shown';
+  $('stripMsg').textContent = msg; s.hidden = !msg; s.classList.toggle('good', !!offlineOk);
+  $('stripYes').hidden = !offer; $('stripNo').hidden = !offlineOk; $('stripNo').textContent = offer ? 'Not now' : 'OK';
+}
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installAsk = e; showStrip(); });
+addEventListener('appinstalled', () => { installAsk = null; wasWaiting = false; showStrip(); });
+$('stripNo').onclick = () => { if (installAsk) save('noInstall', true); wasWaiting = false; showStrip(); };
+$('stripYes').onclick = async () => { const e = installAsk; installAsk = null; wasWaiting = false; showStrip(); try { await e.prompt(); } catch { /* closed */ } };
+addEventListener('online', () => { if (!offlineOk) checkSaved(); }); addEventListener('offline', showStrip);
+checkSaved();
 if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});

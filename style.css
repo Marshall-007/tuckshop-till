@@ -8,6 +8,13 @@ button{cursor:pointer;touch-action:manipulation;border:0;background:none;border-
 :focus-visible{outline:3px solid #2f6fed;outline-offset:2px}
 h1,h2,p{margin:0}
 header{display:flex;align-items:center;gap:8px;background:var(--ink);color:#fff;padding:calc(10px + env(safe-area-inset-top)) 16px 10px}
+#strip{display:flex;align-items:center;gap:8px;background:#fff3cf;padding:6px 16px;min-height:48px;font-weight:600;line-height:1.3}
+#strip span{flex:1}
+#strip.good{background:#dff1e6}
+#strip .primary{min-height:40px;padding:0 16px}
+#strip .text{color:var(--ink)}
+#offState{font-size:14px;color:var(--green);font-weight:600}
+#offState.wait{color:var(--red)}
 h1{font-size:19px;margin-right:auto;white-space:nowrap}
 h2{font-size:18px}
 .ghost{min-height:44px;padding:0 14px;background:#2a3858;white-space:nowrap}
@@ -51,6 +58,9 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:1fr 370px}
 .totalRow strong{font-size:38px;line-height:1.1}
 .cashRow input{width:140px;height:46px;border:1px solid #8b94a7;border-radius:10px;text-align:right;padding:0 12px;font-size:20px;background:#fff}
 .notes{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+#payBy{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--bg);border-radius:12px;padding:4px}
+#payBy button{min-height:44px;font-weight:700;color:var(--soft)}
+#payBy [aria-pressed=true]{background:var(--ink);color:#fff}
 .notes button{min-height:44px;background:var(--bg);font-weight:600;font-size:15px}
 .changeRow strong{font-size:28px;line-height:1.2;color:var(--green)}
 .changeRow.short strong,.changeRow.short span{color:var(--red)}
@@ -212,3 +222,4 @@ h1 small.wait{color:var(--sun)}
 #filePlan h3{margin:22px 0 2px;font-size:16px}
 .skips{margin:6px 0 0;padding-left:20px;color:var(--red)}
 .skips li{margin-bottom:4px}
+.saleRow small{display:block;color:var(--soft);font-size:14px}

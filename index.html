@@ -9,6 +9,7 @@
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="style.css">
+<script>navigator.serviceWorker?.register('sw.js', { updateViaCache: 'none' }).catch(() => {}); // start saving the till on the device straight away</script>
 </head>
 <body>
 <header>
@@ -16,6 +17,7 @@
   <button id="openSales" class="ghost">Today <b id="todayTotal">R0.00</b></button>
   <button id="openPrices" class="ghost">Prices</button>
 </header>
+<div id="strip" role="status" hidden><span id="stripMsg"></span><button id="stripYes" class="primary" hidden>Add</button><button id="stripNo" class="text" hidden>OK</button></div>
 
 <main>
   <section id="shop" aria-label="Items">
@@ -43,7 +45,8 @@
     <p id="noLines">Tap an item to start.</p>
     <div class="pay">
       <div class="totalRow"><span>Total</span><strong id="total">R0.00</strong></div>
-      <div id="cardNote" hidden><div><span>Charge on card</span><b id="cardCharge"></b></div><div><span>Then give cash</span><b id="cardGive"></b></div></div>
+      <div id="payBy" role="group" aria-label="How the customer pays"><button data-pay="cash" aria-pressed="true">Cash</button><button data-pay="card" aria-pressed="false">Card</button></div>
+      <div id="cardNote" hidden><div><span>Charge on card</span><b id="cardCharge"></b></div><div id="cardGiveRow"><span>Then give cash</span><b id="cardGive"></b></div></div>
       <div class="cashRow" id="cashRow">
         <label for="cash">Cash given</label>
         <button id="cashClear" class="text" hidden>Clear</button>
@@ -51,6 +54,7 @@
       </div>
       <div class="notes" id="notes"></div>
       <div class="changeRow" id="changeRow"><span id="changeLabel">Change</span><strong id="change">R0.00</strong></div>
+      <button id="split" class="secondary" hidden></button>
       <button id="done" class="primary big">Done, next customer</button>
     </div>
   </aside>
@@ -66,6 +70,7 @@
       <div class="two"><button id="addItem" class="primary">Add an item</button><button id="openPaste" class="secondary">Paste a list</button></div>
       <div class="two even"><button id="openBottles" class="secondary">Bottle deposits</button><button id="openFees" class="secondary">Service prices</button></div>
       <div class="two even"><button id="openFiles" class="secondary">Import or export</button><button id="openShare" class="secondary" hidden>Share devices</button></div>
+      <p id="offState" class="wait"></p>
       <div id="pMsg" role="status" hidden><span></span><button id="pUndo">Undo</button></div>
     </div>
     <div class="dlgBody"><div id="cards"></div><p id="pNone" hidden></p></div>
