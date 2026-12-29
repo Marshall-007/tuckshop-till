@@ -224,60 +224,135 @@ $('done').onclick = () => {
 // ---- Sales ----
 const todays = () => sales.filter(s => dayKey(s.t) === dayKey(Date.now()));
 function renderToday() { $('todayTotal').textContent = rand(todays().reduce((s, x) => s + net(x), 0)); }
-const dayName = t => new Date(t).toLocaleDateString('en-ZA', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-// Shows one day in full. Without a day it shows today, with every earlier day listed below.
-let salesDay;
-const refreshSales = () => { const b = $('salesBody'), y = b.scrollTop; if (b.querySelector('[data-sure]')) return; renderSales(salesDay); b.scrollTop = y; };
-function renderSales(day) {
-  salesDay = day;
-  const now = dayKey(Date.now()), key = day || now, isToday = key === now;
-  const list = sales.filter(s => dayKey(s.t) === key), body = $('salesBody'), sum = el('div', 'sum');
-  $('sTitle').textContent = isToday ? "Today's sales" : 'Sales history';
-  body.replaceChildren(); body.scrollTop = 0;
-  if (!isToday) { const b = el('button', 'secondary', 'Back to today'); b.onclick = () => renderSales(); body.append(b); }
-  body.append(el('p', 'dayName', dayName(new Date(key))));
-  sum.append(el('span', '', list.length + (list.length === 1 ? ' sale' : ' sales')), el('strong', '', rand(list.reduce((s, x) => s + net(x), 0))));
-  body.append(sum);
-  const rec = (main, small, right, tag = 'div') => { const r = el(tag, 'rec'), s = el('span', '', main); if (small) s.append(el('small', '', small)); r.append(s, el('b', '', right)); return r; };
-  if (list.length) {
-    const sold = {};
-    for (const s of list) for (const l of s.lines) { if (l.svc === 'cashback') continue; const x = sold[l.name] ??= { q: 0, c: 0 }; x.q += l.qty; x.c += l.qty * l.price; }
-    body.append(el('h3', '', 'Items sold'));
-    for (const [n, x] of Object.entries(sold).sort((a, b) => b[1].q - a[1].q)) body.append(rec(x.q + ' × ' + n, '', rand(x.c)));
-    const cb = list.filter(s => s.out);
-    if (cb.length) {
-      body.append(el('h3', '', 'Cashback'));
-      body.append(rec('Cash given out', 'Not counted in the sales total', rand(cb.reduce((s, x) => s + x.out, 0))));
-      body.append(rec('Charged on card', 'Everything in the sales that had cashback', rand(cb.reduce((s, x) => s + x.total, 0))));
-    }
-    body.append(el('h3', '', 'Each sale'));
-    for (const s of [...list].reverse()) {
-      const time = new Date(s.t).toLocaleTimeString('en-ZA', { hour: '2-digit', minute: '2-digit' });
-      const r = rec(time, s.lines.map(l => l.svc ? l.name + ' ' + rand(l.price) : l.qty + ' × ' + l.name).join(', '), rand(s.total));
-      const b = el('button', 'text', 'Remove'); b.setAttribute('aria-label', 'Remove sale at ' + time);
-      b.onclick = () => { if (b.dataset.sure) { dropSale(s); renderToday(); renderSales(day); } else { b.dataset.sure = 1; b.textContent = 'Sure?'; b.style.color = 'var(--red)'; } };
-      r.append(b); body.append(r);
+const fmtDay = (t, o) => new Date(t).toLocaleDateString('en-ZA', o);
+const dayName = t => fmtDay(t, { weekday: 'long', day: 'numeric', month: 'long' });
+const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+const hist = { mode: 'day', at: Date.now(), all: false, open: null, sure: null };
+
+// The start and end of the day, week (from Monday) or month that holds time t, moved by a number of steps.
+function period(mode, t, step = 0) {
+  const d = new Date(t), y = d.getFullYear(), m = d.getMonth(), n = d.getDate();
+  if (mode === 'month') return [new Date(y, m + step, 1), new Date(y, m + step + 1, 1)];
+  if (mode === 'week') { const mon = n - (d.getDay() + 6) % 7 + 7 * step; return [new Date(y, m, mon), new Date(y, m, mon + 7)]; }
+  return [new Date(y, m, n + step), new Date(y, m, n + step + 1)];
+}
+const salesIn = ([from, to]) => sales.filter(s => s.t >= from && s.t < to);
+const sumNet = l => l.reduce((s, x) => s + net(x), 0);
+function periodName(mode, [from, to]) {
+  if (mode === 'month') return fmtDay(from, { month: 'long', year: 'numeric' });
+  if (mode === 'day') return dayName(from);
+  return fmtDay(from, { day: 'numeric', month: 'short' }) + ' to ' + fmtDay(to - 1, { day: 'numeric', month: 'short' });
+}
+
+const GROUPS = ['Drinks', 'Smokes', 'Food', 'Sweets', 'Home', 'Other items', 'Airtime', 'Electricity', 'Vouchers', 'Cashback fees', 'Bottle deposits'];
+const serviceOf = l => Object.values(SERVICES).find(n => l.name === n + ' fee' || ((l.svc || l.face != null) && l.name.startsWith(n)));
+// Which group one line of a sale belongs to.
+function summariseLine(l, cat) {
+  const v = serviceOf(l);
+  if (v) return v === 'Cashback' ? 'Cashback fees' : v === 'Voucher' ? 'Vouchers' : v;
+  return l.name === 'Bottle deposit' ? 'Bottle deposits' : CATS.includes(cat.get(l.name)) ? cat.get(l.name) : 'Other items';
+}
+// Splits a list of sales into groups that add up exactly to the sales total.
+function summarise(list) {
+  const cat = new Map(items.map(i => [i.name, i.cat])), groups = {}, sold = {}, cb = { out: 0, fee: 0, card: 0, n: 0 };
+  for (const s of list) {
+    if (s.out) { cb.out += s.out; cb.card += s.total; cb.n++; }
+    for (const l of s.lines) {
+      if (l.svc === 'cashback') continue;
+      const c = l.price * l.qty, g = summariseLine(l, cat);
+      if (g === 'Cashback fees') cb.fee += c;
+      else if (g !== 'Bottle deposits' && !(serviceOf(l) && l.name.endsWith(' fee'))) { const x = sold[l.name] ??= { q: 0, c: 0 }; x.q += l.qty; x.c += c; }
+      groups[g] = (groups[g] || 0) + c;
     }
   }
-  if (!isToday) return;
-  const days = {};
-  for (const s of sales) { const k = dayKey(s.t); if (k !== now) { const d = days[k] ??= { t: s.t, c: 0, n: 0 }; d.c += net(s); d.n++; } }
-  const past = Object.entries(days).sort((a, b) => b[1].t - a[1].t);
-  body.append(el('h3', '', 'Previous days'));
-  if (!past.length) body.append(el('p', 'quiet', 'Each day is kept here once it ends.'));
-  for (const [k, d] of past) {
-    const r = rec(dayName(d.t), d.n + (d.n === 1 ? ' sale' : ' sales'), rand(d.c), 'button');
-    r.classList.add('day'); r.append(el('i', '', 'View')); r.onclick = () => renderSales(k); body.append(r);
+  return { total: sumNet(list), n: list.length, cb, groups: GROUPS.filter(g => groups[g]).map(g => [g, groups[g]]), sold: Object.entries(sold).sort((a, b) => b[1].q - a[1].q || b[1].c - a[1].c) };
+}
+const saleText = s => s.lines.filter(l => l.name !== 'Cashback fee').map(l => l.svc ? l.name + ' ' + short(l.price) : (l.qty > 1 ? l.qty + ' × ' : '') + l.name).join(', ');
+
+function refreshSales() { const b = $('salesBody'), y = b.scrollTop; renderSales(); b.scrollTop = y; }
+function showPeriod(mode, at) { Object.assign(hist, { mode, at, all: false, open: null, sure: null }); renderSales(); $('salesBody').scrollTop = 0; }
+function renderSales() {
+  const { mode, at } = hist, range = period(mode, at), list = salesIn(range), sum = summarise(list), body = $('salesBody');
+  const isNow = Date.now() >= range[0] && Date.now() < range[1], first = sales.length ? sales[0].t : Date.now();
+  for (const b of $('histModes').children) b.setAttribute('aria-pressed', b.dataset.mode === mode);
+  $('histName').textContent = periodName(mode, range);
+  $('histNow').textContent = isNow ? { day: 'Today', week: 'This week', month: 'This month' }[mode] : '';
+  $('histPrev').disabled = range[0] <= first; $('histNext').disabled = isNow;
+  body.replaceChildren();
+  const add = (...n) => body.append(...n), head = t => add(el('h3', '', t));
+  const row = (label, small, right) => { const r = el('div', 'rec'), s = el('span', '', label); if (small) s.append(el('small', '', small)); r.append(s, el('b', '', right)); return r; };
+
+  const hero = el('div', 'hero'), prev = period(mode, at, -1), before = salesIn(prev);
+  hero.append(el('strong', '', rand(sum.total)), el('span', '', plural(sum.n, 'sale') + (sum.n > 1 ? ', about ' + rand(Math.round(sum.total / sum.n)) + ' each' : '')));
+  if (before.length) hero.append(el('small', '', { day: fmtDay(prev[0], { weekday: 'long' }), week: 'Week before', month: fmtDay(prev[0], { month: 'long' }) }[mode] + ': ' + rand(sumNet(before))));
+  add(hero);
+  if (!list.length) { add(el('p', 'quiet', isNow ? 'No sales yet.' : 'No sales on record.')); $('histFoot').hidden = true; return; }
+  $('histFoot').hidden = false;
+
+  if (mode !== 'day') {
+    head('Day by day');
+    const days = [];
+    for (let d = period('day', range[0]); d[0] < range[1] && d[0] <= Date.now(); d = period('day', d[0], 1)) { const l = salesIn(d); if (l.length || mode === 'week') days.push([d[0], sumNet(l), l.length]); }
+    const max = Math.max(...days.map(d => d[1]), 1);
+    for (const [d, c, n] of days) {
+      const b = el('button', 'dayRow'), bar = el('i'); bar.style.width = Math.max(c / max * 100, c ? 2 : 0) + '%';
+      const track = el('span', 'track'); track.append(bar);
+      b.append(el('span', '', fmtDay(d, { weekday: 'short', day: 'numeric' })), track, el('b', '', n ? rand(c) : 'No sales'));
+      b.setAttribute('aria-label', dayName(d) + ', ' + plural(n, 'sale') + ', ' + rand(c)); b.disabled = !n;
+      b.onclick = () => showPeriod('day', +d); add(b);
+    }
+  }
+
+  head('Where the money came from');
+  for (const [g, c] of sum.groups) add(row(g, '', rand(c)));
+  if (sum.sold.length) {
+    head('What sold');
+    for (const [n, x] of hist.all ? sum.sold : sum.sold.slice(0, 5)) { const r = row(n, '', rand(x.c)); r.prepend(el('em', '', x.q)); add(r); }
+    if (sum.sold.length > 5) { const b = el('button', 'text more', hist.all ? 'Show fewer' : 'Show all ' + sum.sold.length + ' items'); b.onclick = () => { hist.all = !hist.all; refreshSales(); }; add(b); }
+  }
+  if (sum.cb.n) {
+    head('Cashback');
+    add(row('Cash given out', 'The customers\u2019 own money, not in the sales total', rand(sum.cb.out)), row('Fees earned', 'Already in the sales total', rand(sum.cb.fee)), row('Charged on card', 'Full amount of ' + plural(sum.cb.n, 'sale') + ' with cashback', rand(sum.cb.card)));
+  }
+  if (mode !== 'day') return;
+
+  head('Each sale');
+  for (const s of [...list].reverse()) {
+    const time = new Date(s.t).toLocaleTimeString('en-ZA', { hour: '2-digit', minute: '2-digit' }), open = hist.open === s.id;
+    const b = el('button', 'saleRow'); b.setAttribute('aria-expanded', open);
+    b.append(el('time', '', time), el('span', '', saleText(s)), el('b', '', rand(s.total)));
+    b.onclick = () => { hist.open = open ? null : s.id; hist.sure = null; refreshSales(); };
+    add(b);
+    if (!open) continue;
+    const box = el('div', 'saleBox');
+    for (const l of s.lines) box.append(row((l.qty > 1 ? l.qty + ' × ' : '') + l.name, l.qty > 1 ? rand(l.price) + ' each' : '', rand(l.price * l.qty)));
+    if (s.out) box.append(row('Charged on card', '', rand(s.total)), row('Cash given to customer', '', rand(s.out)));
+    else if (s.cash != null) box.append(row('Cash received', '', rand(s.cash)), row('Change given', '', rand(s.cash - s.total)));
+    const x = el('button', 'text remove', hist.sure === s.id ? 'Tap again to remove it' : 'Remove this sale');
+    x.setAttribute('aria-label', x.textContent + ', ' + time);
+    x.onclick = () => { if (hist.sure === s.id) { hist.open = hist.sure = null; dropSale(s); renderToday(); } else hist.sure = s.id; refreshSales(); };
+    box.append(x); add(box);
   }
 }
-$('openSales').onclick = () => { renderSales(); $('salesDlg').showModal(); };
+for (const [m, n] of [['day', 'Day'], ['week', 'Week'], ['month', 'Month']]) { const b = el('button', '', n); b.dataset.mode = m; b.onclick = () => showPeriod(m, hist.at); $('histModes').append(b); }
+$('histPrev').onclick = () => showPeriod(hist.mode, +period(hist.mode, hist.at, -1)[0]);
+$('histNext').onclick = () => showPeriod(hist.mode, Math.min(+period(hist.mode, hist.at, 1)[0], Date.now()));
+$('histSend').onclick = async () => {
+  const range = period(hist.mode, hist.at), s = summarise(salesIn(range));
+  const text = ['Tuck Shop, ' + periodName(hist.mode, range), 'Sales: ' + rand(s.total) + ' (' + plural(s.n, 'sale') + ')', '', ...s.groups.map(([g, c]) => g + ': ' + rand(c)),
+    ...(s.cb.n ? ['', 'Cashback given out: ' + rand(s.cb.out), 'Charged on card for those sales: ' + rand(s.cb.card)] : []), ...(s.sold.length ? ['', 'Top sellers:', ...s.sold.slice(0, 5).map(([n, x]) => x.q + ' × ' + n)] : [])].join('\n');
+  const say = m => { $('histSend').textContent = m; setTimeout(() => { $('histSend').textContent = 'Send summary'; }, 2500); };
+  try { if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ text }); else { await navigator.clipboard.writeText(text); say('Copied, now paste it'); } }
+  catch (e) { if (e.name !== 'AbortError') say('Could not send'); }
+};
+$('openSales').onclick = () => { showPeriod('day', Date.now()); $('salesDlg').showModal(); $('salesBody').scrollTop = 0; };
 
 // ---- Prices ----
 let editing = null; // id of the item being edited, or null for a new one
 $('fCat').append(...CATS.map(c => new Option(c, c)));
 
 function showView(id, title) {
-  for (const v of ['pList', 'pEdit', 'pPaste', 'pBottles', 'pShare', 'pFees']) $(v).hidden = v !== id;
+  for (const v of ['pList', 'pEdit', 'pPaste', 'pBottles', 'pShare', 'pFees', 'pFiles']) $(v).hidden = v !== id;
   $('pTitle').textContent = title;
   $('pBack').hidden = id === 'pList'; $('pClose').hidden = id !== 'pList';
 }

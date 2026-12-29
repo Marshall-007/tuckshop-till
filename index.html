@@ -65,7 +65,7 @@
       <input id="pSearch" type="search" placeholder="Find an item to edit" aria-label="Find an item to edit" autocomplete="off">
       <div class="two"><button id="addItem" class="primary">Add an item</button><button id="openPaste" class="secondary">Paste a list</button></div>
       <div class="two even"><button id="openBottles" class="secondary">Bottle deposits</button><button id="openFees" class="secondary">Service prices</button></div>
-      <button id="openShare" class="secondary" hidden>Share across devices</button>
+      <div class="two even"><button id="openFiles" class="secondary">Import or export</button><button id="openShare" class="secondary" hidden>Share devices</button></div>
       <div id="pMsg" role="status" hidden><span></span><button id="pUndo">Undo</button></div>
     </div>
     <div class="dlgBody"><div id="cards"></div><p id="pNone" hidden></p></div>
@@ -117,6 +117,25 @@
     </div>
     <div class="dlgFoot"><p class="err" id="feeErr" role="alert"></p><button id="feeSave" class="primary big">Save prices</button></div>
   </div>
+  <div id="pFiles" class="view" hidden>
+    <div class="dlgBody form">
+      <div id="fileMain" class="form">
+        <h3>Import prices</h3>
+        <p>Choose an Excel or CSV file with a column for Item and one for Price. Category and Bottle deposit are optional, and a blank leaves them as they are. You see every change before it is saved.</p>
+        <button id="pickFile" class="primary big">Choose a file</button>
+        <input id="fileInput" type="file" accept=".xlsx,.csv,.txt,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+        <p class="err" id="fileErr" role="alert"></p>
+        <h3>Export prices</h3>
+        <p>Includes service prices in the Excel file. Change prices in the file, then import it again.</p>
+        <div class="two even"><button id="expItemsX" class="secondary">Excel</button><button id="expItemsC" class="secondary">CSV</button></div>
+        <h3>Export all sales</h3>
+        <p>Every sale on record, with daily totals in the Excel file.</p>
+        <div class="two even"><button id="expSalesX" class="secondary">Excel</button><button id="expSalesC" class="secondary">CSV</button></div>
+      </div>
+      <div id="filePlan" hidden></div>
+    </div>
+    <div class="dlgFoot" id="fileFoot" hidden><button id="fileSave" class="primary big">Save these changes</button></div>
+  </div>
   <div id="pPaste" class="view" hidden>
     <div class="dlgBody form">
       <p>One item per line with its price at the end. Items with the same name get the new price. New items go under Home.</p>
@@ -143,8 +162,13 @@
 </dialog>
 
 <dialog id="salesDlg" aria-labelledby="sTitle">
-  <div class="dlgHead"><h2 id="sTitle">Today's sales</h2><button class="text" data-close>Close</button></div>
+  <div class="dlgHead"><h2 id="sTitle">Sales history</h2><button class="text" data-close>Close</button></div>
+  <div class="histTop">
+    <div id="histModes" role="group" aria-label="Show by"></div>
+    <div class="histNav"><button id="histPrev" aria-label="Earlier">‹</button><div><small id="histNow"></small><strong id="histName"></strong></div><button id="histNext" aria-label="Later">›</button></div>
+  </div>
   <div class="dlgBody" id="salesBody"></div>
+  <div class="dlgFoot two even" id="histFoot"><button id="histSend" class="secondary">Send summary</button><button id="histExport" class="secondary">Export to Excel</button></div>
 </dialog>
 
 <div id="toast" role="status" hidden><span id="toastMsg"></span><button id="undo">Undo</button></div>
@@ -152,5 +176,6 @@
 <script src="config.js"></script>
 <script src="app.js"></script>
 <script src="sync.js"></script>
+<script src="files.js"></script>
 </body>
 </html>
