@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Tuck Shop Till</title>
+<title>Till</title>
 <meta name="theme-color" content="#17233d">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
@@ -13,10 +13,14 @@
 </head>
 <body>
 <header>
-  <h1>Tuck Shop<small id="syncNote" hidden role="status"></small></h1>
-  <button id="openSales" class="ghost">Today <b id="todayTotal">R0.00</b></button>
+  <img id="shopIcon" alt="" hidden>
+  <h1><span id="shopName">Tuck Shop</span><small id="syncNote" hidden role="status"></small></h1>
+  <button id="admLink" hidden>Admin</button>
+  <button id="openSales" class="ghost"><span>Today</span> <b id="todayTotal">R0.00</b></button>
   <button id="openPrices" class="ghost">Prices</button>
 </header>
+<div id="admBar" hidden><span>Admin is open</span><button id="admOpen" class="text">Console</button><button id="admLock" class="text">Lock</button></div>
+<div id="offNote" role="alert" hidden><h2>This till is switched off</h2><p>Please contact OMNATIX to switch it on again.</p><a href="tel:0813471724">Call 081 347 1724</a><p>Your prices and sales are safe.</p></div>
 <div id="strip" role="status" hidden><span id="stripMsg"></span><button id="stripYes" class="primary" hidden>Add</button><button id="stripNo" class="text" hidden>OK</button></div>
 
 <main>
@@ -45,8 +49,9 @@
     <p id="noLines">Tap an item to start.</p>
     <div class="pay">
       <div class="totalRow"><span>Total</span><strong id="total">R0.00</strong></div>
-      <div id="payBy" role="group" aria-label="How the customer pays"><button data-pay="cash" aria-pressed="true">Cash</button><button data-pay="card" aria-pressed="false">Card</button></div>
-      <div id="cardNote" hidden><div><span>Charge on card</span><b id="cardCharge"></b></div><div id="cardGiveRow"><span>Then give cash</span><b id="cardGive"></b></div></div>
+      <div id="payBy" role="group" aria-label="How the customer pays"><button data-pay="cash" aria-pressed="true">Cash</button><button data-pay="card" aria-pressed="false">Card</button><button data-pay="owe" aria-pressed="false">Owing</button></div>
+      <div id="oweNote" hidden><button id="owePick" class="secondary">Choose the customer</button><div id="oweWas"><span>Already owes</span><b id="oweOld"></b></div><div><span>Will owe</span><b id="oweNew"></b></div></div>
+      <div id="cardNote" hidden><div id="cardFeeRow"><span>Card charge</span><b id="cardFee"></b></div><div><span>Charge on card</span><b id="cardCharge"></b></div><div id="cardGiveRow"><span>Then give cash</span><b id="cardGive"></b></div></div>
       <div class="cashRow" id="cashRow">
         <label for="cash">Cash given</label>
         <button id="cashClear" class="text" hidden>Clear</button>
@@ -54,7 +59,7 @@
       </div>
       <div class="notes" id="notes"></div>
       <div class="changeRow" id="changeRow"><span id="changeLabel">Change</span><strong id="change">R0.00</strong></div>
-      <button id="split" class="secondary" hidden></button>
+      <div id="splits" class="two even" hidden><button id="split" class="secondary"></button><button id="splitOwe" class="secondary"></button></div>
       <button id="done" class="primary big">Done, next customer</button>
     </div>
   </aside>
@@ -70,7 +75,8 @@
       <div class="two"><button id="addItem" class="primary">Add an item</button><button id="openPaste" class="secondary">Paste a list</button></div>
       <div class="two even"><button id="openBottles" class="secondary">Bottle deposits</button><button id="openFees" class="secondary">Service prices</button></div>
       <div class="two even"><button id="openFiles" class="secondary">Import or export</button><button id="openShare" class="secondary" hidden>Share devices</button></div>
-      <p id="offState" class="wait"></p>
+      <p id="pLocked" class="quiet" hidden>Only the admin can change prices here.</p>
+      <div class="under"><p id="offState" class="wait"></p><button id="openAdmin" class="text" hidden>Admin</button></div>
       <div id="pMsg" role="status" hidden><span></span><button id="pUndo">Undo</button></div>
     </div>
     <div class="dlgBody"><div id="cards"></div><p id="pNone" hidden></p></div>
@@ -100,14 +106,9 @@
         <p>Prices and sales on this device are shared. Open this link once on each other device, then tap Connect.</p>
         <input id="shLink" readonly aria-label="Link for other devices">
         <button id="shCopy" class="primary">Copy link</button>
-        <p>Only send it to people you trust. Anyone with this link can see sales and change prices.</p>
+        <p>Only send it to people you trust. Anyone with this link can sell on this till and see its sales.</p>
       </div>
       <div id="shOff" class="form">
-        <div id="shStartBox" class="form">
-          <p><strong>On the device that is already selling:</strong> start here. Its items, prices and past sales become the shared copy.</p>
-          <button id="shStart" class="primary big">Start sharing from this device</button>
-          <p><strong>On every other device:</strong> paste the link from the first one.</p>
-        </div>
         <label>Shop link<input id="shCode" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
         <p>This device will use the shared prices. Any sales already made on it are added to the shared history.</p>
         <button id="shJoin" class="secondary">Connect this device</button>
@@ -176,11 +177,87 @@
   <div class="dlgFoot two even" id="histFoot"><button id="histSend" class="secondary">Send summary</button><button id="histExport" class="secondary">Export to Excel</button></div>
 </dialog>
 
+<dialog id="oweDlg" aria-labelledby="oTitle">
+  <div class="dlgHead"><h2 id="oTitle"></h2><button class="text" id="oBack" hidden>Back</button><button class="text" id="oClose" data-close>Close</button></div>
+  <div id="oList" class="view">
+    <div class="pTools"><div id="oSum" class="hero"><strong id="oTotal"></strong><span id="oCount"></span></div>
+      <input id="oSearch" type="search" placeholder="Find a customer" aria-label="Find a customer" autocomplete="off"><button id="oAdd" class="primary">Add a customer</button></div>
+    <div class="dlgBody"><div id="oRows"></div></div>
+  </div>
+  <form id="oEdit" class="view" hidden novalidate>
+    <div class="dlgBody form"><label>Name<input id="oName" maxlength="40" autocomplete="off"></label><label>Phone number, if they have one<input id="oPhone" inputmode="tel" maxlength="20" autocomplete="off"></label><p class="err" id="oErr" role="alert"></p></div>
+    <div class="dlgFoot"><button type="submit" class="primary big">Save customer</button></div>
+  </form>
+  <div id="oOne" class="view" hidden>
+    <div class="dlgBody"><div class="hero"><strong id="oBal"></strong><span id="oBalText"></span></div>
+      <form id="oPay" class="form" novalidate><label>They are paying<input id="oAmt" inputmode="decimal" autocomplete="off"></label><div id="oHow" class="seg" role="group" aria-label="How they pay"><button type="button" data-how="cash">Cash</button><button type="button" data-how="card">Card</button></div><p class="err" id="oPayErr" role="alert"></p><button type="submit" class="primary big">Save payment</button></form>
+      <div class="two even oBtns"><a id="oRemind" class="secondary" target="_blank" rel="noopener">Remind on WhatsApp</a><button id="oChange" class="secondary">Edit details</button></div>
+      <h3>What they took and paid</h3><div id="oHist"></div></div>
+  </div>
+</dialog>
+
+<dialog id="adminDlg" aria-labelledby="aTitle">
+  <div class="dlgHead"><h2 id="aTitle">Admin</h2><button class="text" id="aBack" hidden>Back</button><button class="text" id="aClose" data-close>Close</button></div>
+  <form id="aLogin" class="view" novalidate>
+    <div class="dlgBody form">
+      <label>Admin password<span class="pw"><input id="aPw" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false"><button type="button" id="aShow" class="text">Show</button></span></label>
+      <p class="err" id="aErr" role="alert"></p>
+    </div>
+    <div class="dlgFoot"><button type="submit" id="aGo" class="primary big">Open admin</button></div>
+  </form>
+  <div id="aHome" class="view" hidden>
+    <div class="dlgBody"><div id="aHomeBody"></div>
+      <div class="aBtns"><button id="aSales" class="primary">Fix or remove a sale</button><button id="openSetup" class="secondary">Categories, services and price lock</button><button id="openLook" class="secondary">Name, icon and colours</button><button id="openPass" class="secondary">Change password</button></div>
+    </div>
+    <div class="dlgFoot"><a id="aOwner" class="text" href="owner.html" hidden>OMNATIX Shops page</a><button id="aLock" class="secondary big">Lock admin</button></div>
+  </div>
+  <form id="aLook" class="view" hidden novalidate>
+    <div class="dlgBody form">
+      <div id="aPreview"><div class="pvTop"><img id="pvIcon" alt="" hidden><b id="pvName"></b></div><div class="pvLow"><span>Bread (White)</span><i>Pay</i></div></div>
+      <label>Shop name<input id="aName" maxlength="24" autocomplete="off"></label>
+      <label>Shop icon<input id="aIcon" type="file" accept="image/png,image/jpeg,image/webp"></label>
+      <button type="button" id="aNoIcon" class="text" hidden>Take the icon off</button>
+      <h3>Colours</h3>
+      <div id="aLooks"></div>
+      <div class="two even"><label>Main colour<input id="aMain" type="color"></label><label>Button colour<input id="aAccent" type="color"></label></div>
+      <p class="err" id="aLookErr" role="status"></p>
+    </div>
+    <div class="dlgFoot"><button type="submit" id="aLookSave" class="primary big">Save for every device</button></div>
+  </form>
+  <form id="aSetup" class="view" hidden novalidate>
+    <div class="dlgBody form">
+      <h3>Categories</h3>
+      <p>The buttons above your items. Rename one and its items move with it.</p>
+      <div id="aCats"></div>
+      <button type="button" id="aAddCat" class="secondary">Add a category</button>
+      <h3>Services this shop sells</h3>
+      <div id="aSvc"></div>
+      <h3>Customer accounts</h3>
+      <label class="tick"><input type="checkbox" id="aOwe"> Customers may take now and pay later</label>
+      <h3>Prices</h3>
+      <label class="tick"><input type="checkbox" id="aLockPrices"> Only the admin can change items and prices</label>
+      <p class="err" id="aSetupErr" role="alert"></p>
+    </div>
+    <div class="dlgFoot"><button type="submit" class="primary big" id="aSetupSave">Save for every device</button></div>
+  </form>
+  <form id="aPass" class="view" hidden novalidate>
+    <div class="dlgBody form">
+      <label>New password<input id="aNew" type="password" autocomplete="new-password"></label>
+      <label>New password again<input id="aNew2" type="password" autocomplete="new-password"></label>
+      <p class="err" id="aPassErr" role="alert"></p>
+    </div>
+    <div class="dlgFoot"><button type="submit" class="primary big">Change password</button></div>
+  </form>
+</dialog>
+
 <div id="toast" role="status" hidden><span id="toastMsg"></span><button id="undo">Undo</button></div>
 <script src="items.js"></script>
 <script src="config.js"></script>
 <script src="app.js"></script>
+<script src="owe.js"></script>
+<script src="admin.js"></script>
 <script src="sync.js"></script>
 <script src="files.js"></script>
+<script src="import.js"></script>
 </body>
 </html>

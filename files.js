@@ -70,7 +70,14 @@ const filePrice = x => {
   s = s.replace(/^(R|ZAR)\s*/i, '').replace(/[\s\u00a0]/g, ''); if (/,.*\./.test(s)) s = s.replace(/,/g, '');
   return cents(s);
 };
-const fileCat = x => { const s = String(x ?? '').trim(); return CATS.find(c => c.toLowerCase() === s.toLowerCase()) || [[/drink|juice|beer|alcohol|beverage/i, 'Drinks'], [/cigar|smok|tobacco|lighter/i, 'Smokes'], [/sweet|snack|bak(ed|ery)|chips/i, 'Sweets'], [/grocer|food|pantry|dairy|meat/i, 'Food'], [/house|toilet|clean|home|other/i, 'Home']].find(([r]) => r.test(s))?.[1]; };
+const GUESS = [[/drink|juice|beer|alcohol|beverage/i, 'Drinks'], [/cigar|smok|tobacco|lighter/i, 'Smokes'], [/sweet|snack|bak(ed|ery)|chips/i, 'Sweets'], [/grocer|food|pantry|dairy|meat/i, 'Food'], [/house|toilet|clean|home|other/i, 'Home']];
+const fileCat = x => { const s = String(x ?? '').trim(); return CATS.find(c => c.toLowerCase() === s.toLowerCase()) || GUESS.find(([re, c]) => CATS.includes(c) && re.test(s))?.[1]; };
+async function readList(f) {
+  if (f.size > 10e6) throw new FileProblem('That file is too big to be a price list.');
+  const buf = await f.arrayBuffer(), u = new Uint8Array(buf);
+  if (u[0] === 0xd0 && u[1] === 0xcf) throw new FileProblem('This is an old or password-protected Excel file. Save it as a normal .xlsx or as CSV, then try again.');
+  return u[0] === 0x50 && u[1] === 0x4b ? await readXlsx(buf) : readCsv(buf);
+}
 function findColumns(rows) {
   for (let r = 0; r < Math.min(rows.length, 20); r++) {
     const h = rows[r].map(c => String(c).trim().toLowerCase()), at = (...res) => { for (const re of res) { const k = h.findIndex(x => re.test(x)); if (k >= 0) return k; } return -1; };
@@ -108,10 +115,10 @@ function planImport(sheets) {
       const cat = c.cat >= 0 ? fileCat(row[c.cat]) : undefined, d = c.dep >= 0 && String(row[c.dep] ?? '').trim() !== '' ? filePrice(row[c.dep]) : undefined; // blank leaves the deposit alone, 0 removes it
       if (d !== undefined && isNaN(d)) return skip('the bottle deposit is not an amount');
       const old = byName.get(key);
-      if (!old) { const i = { id: newId(), name, price, cat: cat || 'Home', dep: d || 0 }; next.push(i); byName.set(key, i); plan.added.push(i); return; }
+      if (!old) { const i = { id: newId(), name, price, cat: cat || lastCat(), dep: d || 0 }; next.push(i); byName.set(key, i); plan.added.push(i); return; }
       const what = [];
       if (old.price !== price) { what.push(rand(old.price) + ' to ' + rand(price)); old.price = price; }
-      if (cat && cat !== (old.cat || 'Home')) { what.push((old.cat || 'Home') + ' to ' + cat); old.cat = cat; }
+      if (cat && cat !== (old.cat || lastCat())) { what.push((old.cat || lastCat()) + ' to ' + cat); old.cat = cat; }
       if (d !== undefined && d !== (old.dep || 0)) { what.push('bottle deposit ' + rand(old.dep || 0) + ' to ' + rand(d)); old.dep = d; }
       if (what.length) plan.changed.push([old, what.join(', ')]); else plan.same++;
     });
@@ -123,7 +130,7 @@ function planServices(rows, c, plan) {
   const now = fees || startFees(), next = {};
   rows.forEach((row, k) => {
     if (k <= c.r || !row.some(x => x !== '')) return;
-    const type = Object.keys(SERVICES).find(t => SERVICES[t].toLowerCase() === String(row[c.service]).trim().toLowerCase()), to = filePrice(row[c.amount] ?? ''), skip = why => plan.skipped.push('Service prices, row ' + (k + 1) + ': ' + why);
+    const type = [...Object.keys(SERVICES), 'card'].find(t => feeName(t).toLowerCase() === String(row[c.service]).trim().toLowerCase()), to = filePrice(row[c.amount] ?? ''), skip = why => plan.skipped.push('Service prices, row ' + (k + 1) + ': ' + why);
     if (!type) return skip('unknown service “' + row[c.service] + '”');
     const paid = c.pays >= 0 ? filePrice(row[c.pays] ?? '') : NaN, fee = isNaN(paid) ? filePrice(row[c.fee] ?? '') : paid - to;
     if (!(to > 0) || !(fee >= 0)) return skip('the amounts are not right');
@@ -175,59 +182,24 @@ async function giveFile(blob, name) {
   if (ios && navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; } }
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
-const itemRows = () => [['Item', 'Category', 'Price', 'Bottle deposit'], ...[...items].sort((a, b) => a.name.localeCompare(b.name)).map(i => [i.name, i.cat || 'Home', money(i.price), i.dep ? money(i.dep) : ''])];
-const serviceRows = () => [['Service', 'Amount (cashback: up to)', 'Customer pays', 'Fee'], ...Object.keys(SERVICES).flatMap(k => feeList(k).map(r => [SERVICES[k], money(r.to), k === 'cashback' ? '' : money(r.to + r.fee), money(r.fee)]))];
+const itemRows = () => [['Item', 'Category', 'Price', 'Bottle deposit'], ...[...items].sort((a, b) => a.name.localeCompare(b.name)).map(i => [i.name, i.cat || lastCat(), money(i.price), i.dep ? money(i.dep) : ''])];
+const serviceRows = () => [['Service', 'Amount (cashback: up to)', 'Customer pays', 'Fee'], ...[...Object.keys(SERVICES), ...(fees?.cardOn ? ['card'] : [])].flatMap(k => feeList(k).map(r => [feeName(k), money(r.to), isRange(k) ? '' : money(r.to + r.fee), money(r.fee)]))];
 function salesRows(list) {
   const cat = new Map(items.map(i => [i.name, i.cat])), rows = [['Date', 'Time', 'Sale', 'Item', 'Type', 'Quantity', 'Price each', 'Amount', 'Cashback given out', 'Paid by']];
-  list.forEach((s, n) => { for (const l of s.lines) {
+  list.forEach((s, n) => {
+    if (s.paid) rows.push([day(s.t), new Date(s.t).toLocaleTimeString('en-ZA', { hour: '2-digit', minute: '2-digit' }), n + 1, whoName(s.who) + ' paid back ' + rand(s.paid), 'Old debt paid back', 1, '', '', '', paidBy(s)]);
+    for (const l of s.lines) {
     const cb = l.svc === 'cashback', type = cb ? 'Cashback' : summariseLine(l, cat);
-    rows.push([day(s.t), new Date(s.t).toLocaleTimeString('en-ZA', { hour: '2-digit', minute: '2-digit' }), n + 1, l.name, type, l.qty, cb ? '' : money(l.price), cb ? '' : money(l.price * l.qty), cb ? money(l.price) : '', paidBy(s)]);
+    rows.push([day(s.t), new Date(s.t).toLocaleTimeString('en-ZA', { hour: '2-digit', minute: '2-digit' }), n + 1, l.name, type, l.qty, cb ? '' : money(l.price), cb ? '' : money(l.price * l.qty), cb ? money(l.price) : '', paidBy(s) + (s.owe ? ' (' + whoName(s.who) + ')' : '')]);
   } });
   return rows;
 }
 function dayRows(list) {
   const days = new Map(); for (const s of list) { const k = dayKey(s.t); if (!days.has(k)) days.set(k, []); days.get(k).push(s); }
-  const sums = [...days.values()].map(l => [l[0].t, summarise(l)]), used = GROUPS.filter(g => sums.some(([, s]) => s.groups.some(x => x[0] === g)));
-  return [['Date', 'Number of sales', 'Sales total', 'Cash', 'Card', ...used, 'Cashback given out', 'Charged on card with cashback'], ...sums.map(([t, s]) => [day(t), s.n, money(s.total), money(s.pay.cash), money(s.pay.card), ...used.map(g => money(s.groups.find(x => x[0] === g)?.[1] || 0)), money(s.cb.out), money(s.cb.card)])];
+  const sums = [...days.values()].map(l => [l[0].t, summarise(l)]), hasOwe = list.some(s => s.who), used = groupNames().filter(g => sums.some(([, s]) => s.groups.some(x => x[0] === g)));
+  return [['Date', 'Number of sales', 'Sales total', 'Cash', 'Card', ...(hasOwe ? ['Owing', 'Old debts paid back'] : []), ...used, 'Cashback given out', 'Charged on card with cashback'], ...sums.map(([t, s]) => [day(t), s.n, money(s.total), money(s.pay.cash), money(s.pay.card), ...(hasOwe ? [money(s.pay.owe), money(s.pay.backCash + s.pay.backCard)] : []), ...used.map(g => money(s.groups.find(x => x[0] === g)?.[1] || 0)), money(s.cb.out), money(s.cb.card)])];
 }
 const stamp = (t = Date.now()) => { const d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
-const salesBook = list => [{ name: 'Daily totals', rows: dayRows(list) }, { name: 'Every sale', rows: salesRows(list) }];
+const oweRows = () => { const b = balances(); return [['Customer', 'Phone', 'Owes now'], ...whoIds().sort((x, y) => (b[y] || 0) - (b[x] || 0)).map(id => [whoName(id), customers[id]?.phone || '', money(b[id] || 0)])]; };
+const salesBook = list => [...(whoIds().length ? [{ name: 'Owings', rows: oweRows() }] : []), { name: 'Daily totals', rows: dayRows(list) }, { name: 'Every sale', rows: salesRows(list) }];
 
-// ---- Screen ----
-let importPlan = null;
-function openFiles() { importPlan = null; $('fileErr').textContent = ''; $('fileMain').hidden = false; $('filePlan').hidden = $('fileFoot').hidden = true; showView('pFiles', 'Import and export'); $('pFiles').querySelector('.dlgBody').scrollTop = 0; }
-$('openFiles').onclick = openFiles;
-$('pickFile').onclick = () => $('fileInput').click();
-$('fileInput').onchange = async () => {
-  const f = $('fileInput').files[0]; $('fileInput').value = ''; if (!f) return;
-  $('fileErr').textContent = '';
-  try {
-    if (f.size > 10e6) throw new FileProblem('That file is too big to be a price list.');
-    const buf = await f.arrayBuffer(), u = new Uint8Array(buf);
-    if (u[0] === 0xd0 && u[1] === 0xcf) throw new FileProblem('This is an old or password-protected Excel file. Save it as a normal .xlsx or as CSV, then try again.');
-    showPlan(planImport(u[0] === 0x50 && u[1] === 0x4b ? await readXlsx(buf) : readCsv(buf)), f.name);
-  } catch (e) { $('fileErr').textContent = e instanceof FileProblem ? e.message : 'That file could not be read. Try saving it as CSV.'; }
-};
-function showPlan(p, name) {
-  importPlan = p;
-  const box = $('filePlan'), n = p.added.length + p.changed.length + p.services, row = (a, b, c) => { const r = el('div', 'rec'), s = el('span', '', a); s.append(el('small', '', b)); r.append(s, el('b', '', c)); return r; };
-  box.replaceChildren(el('p', '', name), el('strong', 'planSum', n ? [p.added.length && p.added.length + ' new', p.changed.length && p.changed.length + ' changed', p.services && p.services + (p.services === 1 ? ' service' : ' services') + ' changed'].filter(Boolean).join(', ') : 'Nothing to change'),
-    el('p', '', (p.same ? p.same + ' already match. ' : '') + 'Items that are not in the file stay as they are.'));
-  if (p.skipped.length) { box.append(el('h3', '', plural(p.skipped.length, 'row') + ' left out')); const u = el('ul', 'skips'); u.append(...p.skipped.slice(0, 50).map(s => el('li', '', s))); box.append(u); }
-  if (p.changed.length) box.append(el('h3', '', 'Changed'), ...p.changed.map(([i, w]) => row(i.name, w, rand(i.price))));
-  if (p.added.length) box.append(el('h3', '', 'New'), ...p.added.map(i => row(i.name, i.cat + (i.dep ? ', bottle ' + rand(i.dep) : ''), rand(i.price))));
-  $('fileMain').hidden = true; box.hidden = false; $('fileFoot').hidden = !n; showView('pFiles', 'Check the changes'); $('pFiles').querySelector('.dlgBody').scrollTop = 0;
-}
-$('fileSave').onclick = () => {
-  const p = importPlan; if (!p) return;
-  const feesBefore = fees, msg = p.added.length + ' added, ' + p.changed.length + ' changed' + (p.services ? ', service prices updated' : '');
-  if (!saveItems(p.next, msg)) return;
-  const undoItems = pUndoFn;
-  if (p.services) { putFees(p.fees); pMessage(msg, () => { undoItems(); putFees(feesBefore || startFees()); pMessage('Change undone'); }); }
-  importPlan = null; showList();
-};
-$('expItemsX').onclick = () => giveFile(makeXlsx([{ name: 'Items', rows: itemRows() }, { name: 'Service prices', rows: serviceRows() }]), 'Tuck Shop prices ' + stamp() + '.xlsx');
-$('expItemsC').onclick = () => giveFile(makeCsv(itemRows()), 'Tuck Shop prices ' + stamp() + '.csv');
-$('expSalesX').onclick = () => giveFile(makeXlsx(salesBook(sales)), 'Tuck Shop all sales ' + stamp() + '.xlsx');
-$('expSalesC').onclick = () => giveFile(makeCsv(salesRows(sales)), 'Tuck Shop all sales ' + stamp() + '.csv');
-$('histExport').onclick = () => { const r = period(hist.mode, hist.at); giveFile(makeXlsx(salesBook(salesIn(r))), 'Tuck Shop sales ' + (hist.mode === 'day' ? stamp(r[0]) : stamp(r[0]) + ' to ' + stamp(r[1] - 1)) + '.xlsx'); };

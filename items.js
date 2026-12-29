@@ -116,4 +116,5 @@ window.DEFAULT_SERVICES = {
   electricity: [[20, 22], [50, 55], [100, 110], [200, 220]],
   voucher: [],
   cashback: [[30, 2.5], [60, 3], [80, 4], [90, 5], [100, 6]],
+  card: [[30, 2.5], [60, 3], [80, 4], [90, 5], [100, 6]], // only used when the shop switches card charges on
 };

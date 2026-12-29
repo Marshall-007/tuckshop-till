@@ -1,7 +1,7 @@
 // The whole app is saved on the device, so it opens at once, even without internet.
 // Change the number below with every release: devices then fetch the full new version and switch to it.
-const CACHE = 'tuckshop-till-15';
-const FILES = ['./', 'index.html', 'style.css', 'app.js', 'items.js', 'config.js', 'sync.js', 'files.js'];
+const CACHE = 'tuckshop-till-17';
+const FILES = ['./', 'index.html', 'style.css', 'app.js', 'items.js', 'config.js', 'sync.js', 'files.js', 'import.js', 'owe.js', 'admin.js'];
 const EXTRAS = ['manifest.webmanifest', 'icon-192.png', 'icon-512.png']; // nice to have: never stop the till from being saved
 const get = async (c, f, tries) => {
   for (let i = 1; ; i++) {

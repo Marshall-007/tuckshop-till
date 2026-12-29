@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>OMNATIX Shops</title>
+<meta name="theme-color" content="#0d0d0d">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="owner.css">
+</head>
+<body>
+<header><h1><span>OMNATIX</span> Shops</h1><button id="oMore" class="ghost" hidden>Password</button><button id="oLock" class="ghost" hidden>Lock</button></header>
+
+<form id="oLogin" class="form box" hidden novalidate>
+  <h2>Open your shops</h2>
+  <label>Password<span class="pw"><input id="oPw" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false"><button type="button" id="oShow" class="text">Show</button></span></label>
+  <p class="err" id="oErr" role="alert"></p>
+  <button type="submit" id="oGo" class="primary big">Open</button>
+</form>
+
+<div id="oMain" hidden>
+  <div id="oSums"></div>
+  <div class="oTools"><input id="oSearch" type="search" placeholder="Find a shop" aria-label="Find a shop" autocomplete="off"><button id="oAdd" class="primary">Add a shop</button></div>
+  <div id="oFilter" role="group" aria-label="Show"></div>
+  <div id="oList"></div>
+</div>
+
+<dialog id="addDlg" aria-labelledby="addTitle">
+  <form id="addForm" class="view" novalidate>
+    <div class="dlgHead"><h2 id="addTitle">Add a shop</h2><button type="button" class="text" data-close>Cancel</button></div>
+    <div class="dlgBody form">
+      <label>Shop name<input id="nName" maxlength="24" autocomplete="off"></label>
+      <label>Owner's WhatsApp number<input id="nPhone" inputmode="tel" autocomplete="off" placeholder="082 000 0000"></label>
+      <div class="two even"><label>Package<select id="nPack"></select></label><label>Per month, in rand<input id="nMonthly" inputmode="decimal"></label></div>
+      <label>Type of shop<select id="nKind"></select></label>
+      <label>Items and prices to start with<select id="nFrom"></select></label>
+      <div id="nOwn" class="form" hidden>
+        <label>Their Excel or CSV file<input id="nFile" type="file" accept=".xlsx,.csv,text/csv"></label>
+        <label>Or paste their list, one item per line with the price at the end<textarea id="nPaste" rows="6" placeholder="Bread White 700g 21.00&#10;Coke 1.25L 15"></textarea></label>
+      </div>
+      <p id="nInfo" class="quiet"></p>
+      <label>Look<select id="nLook"></select></label>
+      <label>Admin password for this shop<input id="nPass" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+      <p class="quiet">Give it only to the shop's owner. Sellers don't need it.</p>
+      <label class="tick"><input type="checkbox" id="nLock" checked> Only the shop's admin can change prices</label>
+      <p class="err" id="nErr" role="alert"></p>
+    </div>
+    <div class="dlgFoot"><button type="submit" id="nSave" class="primary big">Make this shop</button></div>
+  </form>
+</dialog>
+
+<dialog id="shopDlg" aria-labelledby="shTitle"><div class="dlgHead"><h2 id="shTitle"></h2><button class="text" data-close>Close</button></div><div class="dlgBody" id="shBody"></div></dialog>
+
+<dialog id="payDlg" aria-labelledby="payTitle">
+  <form id="payForm" class="view" novalidate>
+    <div class="dlgHead"><h2 id="payTitle">Record a payment</h2><button type="button" class="text" data-close>Cancel</button></div>
+    <div class="dlgBody form"><div id="payKinds" class="three"></div><label>Amount in rand<input id="payAmt" inputmode="decimal"></label><label>Paid up until<input id="payUntil" type="date"></label><p class="err" id="payErr" role="alert"></p></div>
+    <div class="dlgFoot"><button type="submit" id="paySave" class="primary big">Save payment</button></div>
+  </form>
+</dialog>
+
+<div id="toast" role="status" hidden><span id="toastMsg"></span><button id="undo" hidden>Undo</button></div>
+<script src="items.js"></script>
+<script src="config.js"></script>
+<script src="owner.js"></script>
+<script src="files.js"></script>
+</body>
+</html>

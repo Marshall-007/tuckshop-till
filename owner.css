@@ -1,0 +1,21 @@
+:root{--ink:#0d0d0d;--ink2:#2b2b2b;--sun:#40ba57;--tint:#dff3e3;--bg:#efefec;--line:#d8d8d3;--soft:#5d5d58;--green:#0b6b3a}
+html,body{height:auto}body{display:block;min-height:100dvh;height:auto;overflow:auto}
+header{position:sticky;top:0;z-index:5}h1 span{letter-spacing:.16em}
+.box{max-width:420px;margin:12vh auto 0;padding:20px;background:var(--card);border-radius:16px;display:grid;gap:14px}
+#oMain{max-width:900px;margin:0 auto;padding:16px 16px 60px;display:grid;gap:14px}
+#oSums{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+#oSums div{background:var(--card);border-radius:12px;padding:12px 14px}#oSums b{display:block;font-size:26px;line-height:1.2}#oSums span{color:var(--soft);font-size:14px}#oSums .late b{color:var(--red)}
+.oTools{display:grid;grid-template-columns:1fr auto;gap:10px}#oSearch{height:48px;border:1px solid #8b8b85;border-radius:10px;padding:0 14px;background:#fff;min-width:0;width:100%}
+#oFilter{display:flex;gap:6px;flex-wrap:wrap}#oFilter button{min-height:44px;padding:0 14px;background:var(--card);font-weight:600;border:1px solid var(--line)}#oFilter [aria-pressed=true]{background:var(--ink);color:#fff}
+#oList{display:grid;gap:10px}
+.shopRow{display:grid;grid-template-columns:1fr auto;gap:4px 12px;text-align:left;background:var(--card);padding:14px 16px;border-radius:12px;width:100%;align-items:center}
+.shopRow strong{font-size:18px;overflow-wrap:anywhere}.shopRow small{grid-column:1/-1;color:var(--soft);font-size:14px}
+.chip{font-size:14px;font-weight:700;border-radius:8px;padding:4px 10px;background:var(--tint);color:var(--green);white-space:nowrap}.chip.late{background:#fbe4e1;color:var(--red)}.chip.off{background:var(--ink);color:#fff}.chip.plain{background:var(--bg);color:var(--soft)}
+.three{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.three button{min-height:48px;background:var(--bg);font-weight:600;padding:4px}
+#shBody{display:grid;gap:10px;align-content:start}#shBody h3{font-size:16px;margin:12px 0 0}#shBody .link{display:flex;align-items:center;justify-content:center;text-decoration:none}
+#shBody .edit{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(max-width:699px){#oSums{grid-template-columns:1fr 1fr}#toast{bottom:20px}}
+#shBody a.link{color:var(--ink);border-radius:10px}
+.three [aria-pressed=true]{background:var(--ink);color:#fff}
+.flagged strong+p{font-size:22px;font-weight:700;letter-spacing:.04em}
+.flagged p,.flagged button{margin-top:6px}
