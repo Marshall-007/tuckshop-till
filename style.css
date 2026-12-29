@@ -167,3 +167,7 @@ h1 small.wait{color:var(--sun)}
 .bigToast{font-size:22px;background:var(--green)!important;padding:10px 10px 10px 20px!important}
 .bigToast button{font-size:16px}
 @media(max-width:699px){.bigToast{left:12px!important;right:12px;transform:none!important;width:auto!important;justify-content:space-between}}
+#svcFixed{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+#svcFixed button{min-height:84px;background:var(--bg);font-size:24px;font-weight:700;border:1px solid var(--line)}
+#svcFixed button:active{background:#fff3cf}
+#svcFixed small{display:block;font-size:15px;font-weight:400;color:var(--soft)}

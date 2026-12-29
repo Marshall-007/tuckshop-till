@@ -64,7 +64,7 @@
     <div class="pTools">
       <input id="pSearch" type="search" placeholder="Find an item to edit" aria-label="Find an item to edit" autocomplete="off">
       <div class="two"><button id="addItem" class="primary">Add an item</button><button id="openPaste" class="secondary">Paste a list</button></div>
-      <div class="two even"><button id="openBottles" class="secondary">Bottle deposits</button><button id="openFees" class="secondary">Service fees</button></div>
+      <div class="two even"><button id="openBottles" class="secondary">Bottle deposits</button><button id="openFees" class="secondary">Service prices</button></div>
       <button id="openShare" class="secondary" hidden>Share across devices</button>
       <div id="pMsg" role="status" hidden><span></span><button id="pUndo">Undo</button></div>
     </div>
@@ -112,10 +112,10 @@
   </div>
   <div id="pFees" class="view" hidden>
     <div class="dlgBody form">
-      <p>The fee added for each amount. "Up to 50" includes 50 itself, and the next range starts just above it.</p>
+      <p>Change what customers pay for each service.</p>
       <div id="feeRows"></div>
     </div>
-    <div class="dlgFoot"><p class="err" id="feeErr" role="alert"></p><button id="feeSave" class="primary big">Save fees</button></div>
+    <div class="dlgFoot"><p class="err" id="feeErr" role="alert"></p><button id="feeSave" class="primary big">Save prices</button></div>
   </div>
   <div id="pPaste" class="view" hidden>
     <div class="dlgBody form">
@@ -132,12 +132,13 @@
   <form id="svcForm" novalidate>
     <div class="dlgHead"><h2 id="svcTitle"></h2><button type="button" class="text" data-close>Cancel</button></div>
     <div class="dlgBody form">
-      <label><span id="svcLabel"></span><input id="svcAmt" inputmode="decimal" placeholder="0.00" autocomplete="off"></label>
+      <div id="svcFixed"></div>
+      <label id="svcAmtBox"><span id="svcLabel"></span><input id="svcAmt" inputmode="decimal" placeholder="0.00" autocomplete="off"></label>
       <div class="notes" id="svcQuick"></div>
       <div id="svcSum"></div>
       <p class="err" id="svcErr" role="alert"></p>
     </div>
-    <div class="dlgFoot"><button type="submit" id="svcAdd" class="primary big">Add to sale</button></div>
+    <div class="dlgFoot" id="svcFoot"><button type="submit" id="svcAdd" class="primary big">Add to sale</button></div>
   </form>
 </dialog>
 

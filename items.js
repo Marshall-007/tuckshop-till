@@ -108,5 +108,12 @@ window.DEFAULT_ITEMS = [
   ["Yeast (Gold Star)", 5, "Food"],
   ["Zambuk", 13, "Smokes"],
 ];
-// Starting service fees, in rand: { cashback: [[up to, fee], ...], airtime: [], voucher: [], electricity: [] }
-window.DEFAULT_FEES = {};
+// Service prices, in rand. Once changed in the app, the app's own list is used instead.
+// airtime, electricity, voucher: [amount on the item, what the customer pays]
+// cashback: [up to this amount, fee added]
+window.DEFAULT_SERVICES = {
+  airtime: [[5, 6], [10, 11], [20, 22], [30, 33], [40, 44], [50, 55], [100, 110]],
+  electricity: [[20, 22], [50, 55], [100, 110], [200, 220]],
+  voucher: [],
+  cashback: [[30, 2.5], [60, 3], [80, 4], [90, 5], [100, 6]],
+};

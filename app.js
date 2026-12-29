@@ -26,14 +26,17 @@ let cart = load('cart', {});               // item id -> quantity
 let noBottle = load('noBottle', {});       // item id -> how many were sold without an empty bottle
 let extras = load('extras', []);           // services in this sale: {id, type, amount, fee}
 const SERVICES = { airtime: 'Airtime', voucher: 'Voucher', electricity: 'Electricity', cashback: 'Cashback' };
-const startFees = () => Object.fromEntries(Object.entries(window.DEFAULT_FEES || {}).map(([k, v]) => [k, v.map(([to, fee]) => ({ to: Math.round(to * 100), fee: Math.round(fee * 100) }))]));
-let fees = load('fees', null);             // type -> [{to, fee}] in cents, lowest first
+const startFees = () => Object.fromEntries(Object.entries(window.DEFAULT_SERVICES || {}).map(([k, v]) => [k, v.map(([to, x]) => ({ to: Math.round(to * 100), fee: Math.round((k === 'cashback' ? x : x - to) * 100) }))]));
+let fees = load('fees', null);             // type -> [{to, fee}] in cents, lowest first. Cashback: up to 'to'. Others: exactly 'to'.
+if (!load('priceList', false)) { if (fees) { fees = null; save('fees', null); } save('priceList', true); } // trial fees make way for the shop's own list
+const short = c => c % 100 ? rand(c) : rand(c).slice(0, -3);
+const svcName = x => SERVICES[x.type] + ' ' + short(x.amount);
 const feeList = type => (fees || startFees())[type] || [];
-// The fee for an amount, 0 when that service has no fees, or null when no range covers it.
+// The fee for an amount, 0 when that service has no list, or null when the amount is not covered.
 function feeFor(type, amount) {
   const l = feeList(type);
   if (!l.length) return type === 'cashback' ? null : 0;
-  return l.find(r => amount <= r.to)?.fee ?? null;
+  return l.find(r => type === 'cashback' ? amount <= r.to : amount === r.to)?.fee ?? null;
 }
 const cashOut = () => extras.reduce((s, x) => s + (x.type === 'cashback' ? x.amount : 0), 0);
 const hasSale = () => cartLines().length + extras.length > 0;
@@ -110,9 +113,9 @@ function renderCart() {
     return li;
   }));
   $('lines').append(...extras.map(x => {
-    const li = el('li', 'svc'), n = el('div', 'n', SERVICES[x.type]), b = el('button', 'text', 'Remove');
-    n.append(el('small', '', rand(x.amount) + (x.fee ? ' + ' + rand(x.fee) + ' fee' : '')));
-    b.setAttribute('aria-label', 'Remove ' + SERVICES[x.type] + ' ' + rand(x.amount));
+    const li = el('li', 'svc'), n = el('div', 'n', svcName(x)), b = el('button', 'text', 'Remove');
+    if (x.type === 'cashback') n.append(el('small', '', '+ ' + rand(x.fee) + ' fee'));
+    b.setAttribute('aria-label', 'Remove ' + svcName(x));
     b.onclick = () => { extras = extras.filter(y => y !== x); save('extras', extras); renderCart(); };
     li.append(n, b, el('div', 'p', rand(x.amount + x.fee))); return li;
   }));
@@ -203,7 +206,7 @@ $('done').onclick = () => {
   const lines = cartLines(); if (!hasSale()) return;
   const out = cashOut(), oldX = extras;
   const sum = total(), given = cents($('cash').value), old = cart, oldB = noBottle, cash = $('cash').value;
-  const sale = { id: newId(), t: Date.now(), total: sum, cash: isNaN(given) ? null : given, lines: lines.flatMap(l => [{ name: l.item.name, price: l.item.price, qty: l.qty }, ...(missing(l) ? [{ name: 'Bottle deposit', price: l.item.dep, qty: missing(l) }] : [])]).concat(extras.flatMap(x => [
+  const sale = { id: newId(), t: Date.now(), total: sum, cash: isNaN(given) ? null : given, lines: lines.flatMap(l => [{ name: l.item.name, price: l.item.price, qty: l.qty }, ...(missing(l) ? [{ name: 'Bottle deposit', price: l.item.dep, qty: missing(l) }] : [])]).concat(extras.flatMap(x => x.type !== 'cashback' ? [{ name: svcName(x), price: x.amount + x.fee, qty: 1, face: x.amount }] : [
     { name: SERVICES[x.type], price: x.amount, qty: 1, svc: x.type }, ...(x.fee ? [{ name: SERVICES[x.type] + ' fee', price: x.fee, qty: 1 }] : [])])),
     ...(out ? { out, card: true } : {}) };
   sales.push(sale);
@@ -370,45 +373,56 @@ let svc = null;
 for (const [k, name] of Object.entries(SERVICES)) {
   const b = el('button', '', name); b.onclick = () => openService(k); $('services').append(b);
 }
-for (const n of [5, 10, 20, 50, 100, 200]) {
+for (const n of [10, 20, 30, 50, 80, 100]) {
   const b = el('button', '', 'R' + n); b.type = 'button'; b.onclick = () => { $('svcAmt').value = n + '.00'; renderService(); }; $('svcQuick').append(b);
 }
 function openService(k) {
   svc = k; $('svcTitle').textContent = SERVICES[k]; $('svcAmt').value = '';
   $('svcLabel').textContent = k === 'cashback' ? 'Cash the customer wants, in rand' : 'Amount in rand';
-  renderService(); $('svcDlg').showModal(); $('svcAmt').focus();
+  // A price list means one tap per item. Without one, type any amount.
+  const list = k === 'cashback' ? [] : feeList(k);
+  $('svcFixed').hidden = !list.length;
+  for (const id of ['svcAmtBox', 'svcQuick', 'svcSum', 'svcFoot']) $(id).hidden = list.length > 0;
+  $('svcFixed').replaceChildren(...list.map(r => {
+    const b = el('button', '', short(r.to)); b.type = 'button'; b.append(el('small', '', 'pays ' + short(r.to + r.fee)));
+    b.onclick = () => addService({ id: newId(), type: k, amount: r.to, fee: r.fee }); return b;
+  }));
+  renderService(); $('svcDlg').showModal(); if (!list.length) $('svcAmt').focus();
 }
 function renderService() {
   const raw = $('svcAmt').value.trim(), a = cents(raw), fee = a > 0 ? feeFor(svc, a) : 0, top = feeList(svc).at(-1), row = (l, v, big) => { const d = el('div', big ? 'big' : ''); d.append(el('span', '', l), el('b', '', v)); return d; };
   let err = '';
-  if (svc === 'cashback' && !top) err = 'Set the cashback fees first: Prices, then Service fees.';
+  if (svc === 'cashback' && !top) err = 'Set the cashback ranges first: Prices, then Service prices.';
   else if (raw && !(a > 0)) err = 'Enter an amount, like 100.';
-  else if (fee === null) err = 'No fee is set for amounts above ' + rand(top.to) + '.';
+  else if (fee === null) err = 'The most you can give is ' + short(top.to) + '.';
   $('svcErr').textContent = err;
   const ok = a > 0 && !err; $('svcAdd').disabled = !ok;
   $('svcSum').replaceChildren(...(ok ? [row(SERVICES[svc], rand(a)), row('Fee', rand(fee)), row(svc === 'cashback' ? 'Charge on card' : 'Customer pays', rand(a + fee), true)] : []));
   return ok ? { id: newId(), type: svc, amount: a, fee } : null;
 }
 $('svcAmt').oninput = renderService;
-$('svcForm').onsubmit = e => { e.preventDefault(); const x = renderService(); if (!x) return; if (!hasSale()) $('toast').hidden = true;
-  const alone = !hasSale(); extras.push(x); save('extras', extras); $('svcDlg').close(); renderCart(); if (alone || x.type === 'cashback') document.body.classList.add('paying'); $('lines').lastElementChild?.scrollIntoView({ block: 'nearest' }); };
+$('svcForm').onsubmit = e => { e.preventDefault(); const x = renderService(); if (x) addService(x); };
+function addService(x) {
+  if (!hasSale()) $('toast').hidden = true;
+  const alone = !hasSale(); extras.push(x); save('extras', extras); $('svcDlg').close(); renderCart(); if (alone || x.type === 'cashback') document.body.classList.add('paying'); $('lines').lastElementChild?.scrollIntoView({ block: 'nearest' });
+}
 
 function feeRow(box, r) {
+  const cb = box.dataset.type === 'cashback';
   const d = el('div', 'fRow'), t = el('input', 'to'), f = el('input', 'fee'), x = el('button', '', '×');
-  for (const [i, l, v] of [[t, 'Up to amount', r?.to], [f, 'Fee', r?.fee]]) { i.inputMode = 'decimal'; i.placeholder = '0'; i.autocomplete = 'off'; i.setAttribute('aria-label', l + ' in rand'); if (v != null) i.value = v % 100 ? (v / 100).toFixed(2) : v / 100; }
-  x.type = 'button'; x.setAttribute('aria-label', 'Delete range'); x.onclick = () => d.remove();
-  d.append(el('span', '', 'Up to R'), t, el('span', '', 'add R'), f, x); box.append(d); return t;
+  for (const [i, l, v] of [[t, cb ? 'Up to amount' : 'Amount', r?.to], [f, cb ? 'Fee' : 'Customer pays', r && (cb ? r.fee : r.to + r.fee)]]) { i.inputMode = 'decimal'; i.placeholder = '0'; i.autocomplete = 'off'; i.setAttribute('aria-label', l + ' in rand'); if (v != null) i.value = v % 100 ? (v / 100).toFixed(2) : v / 100; }
+  x.type = 'button'; x.setAttribute('aria-label', 'Delete this row'); x.onclick = () => d.remove();
+  d.append(el('span', '', cb ? 'Up to R' : 'R'), t, el('span', '', cb ? 'add R' : 'pays R'), f, x); box.append(d); return t;
 }
 $('openFees').onclick = () => {
   $('feeErr').textContent = '';
   $('feeRows').replaceChildren(...['cashback', 'airtime', 'voucher', 'electricity'].map(k => {
-    const s = el('section'), box = el('div'), add = el('button', 'text', 'Add a range'); s.dataset.type = k;
-    let l = feeList(k); if (k === 'cashback' && !l.length) l = [{ to: 5000, fee: 500 }, { to: 10000, fee: 1000 }]; // a starting point, used only once saved
-    l.forEach(r => feeRow(box, r)); add.type = 'button'; add.onclick = () => feeRow(box).focus();
-    s.append(el('h3', '', SERVICES[k])); if (k !== 'cashback') s.append(el('small', '', 'Leave empty for no fee'));
+    const s = el('section'), box = el('div'), add = el('button', 'text', k === 'cashback' ? 'Add a range' : 'Add an amount'); s.dataset.type = box.dataset.type = k;
+    feeList(k).forEach(r => feeRow(box, r)); add.type = 'button'; add.onclick = () => feeRow(box).focus();
+    s.append(el('h3', '', SERVICES[k])); s.append(el('small', '', k === 'cashback' ? 'Each range includes the amount it ends on.' : 'With no amounts here, you type any amount and no fee is added.'));
     s.append(box, add); return s;
   }));
-  showView('pFees', 'Service fees'); $('pFees').querySelector('.dlgBody').scrollTop = 0;
+  showView('pFees', 'Service prices'); $('pFees').querySelector('.dlgBody').scrollTop = 0;
 };
 function putFees(next) { if (!save('fees', next)) return false; fees = next; queue({ kind: 'setting', id: 'fees', data: next }); saveOut(); syncNow(); return true; }
 $('feeSave').onclick = () => {
@@ -418,15 +432,16 @@ $('feeSave').onclick = () => {
     for (const r of s.querySelectorAll('.fRow')) {
       const t = r.querySelector('.to'), f = r.querySelector('.fee');
       if (!t.value.trim() && !f.value.trim()) continue;
-      const to = cents(t.value), fee = cents(f.value), bad = !(to > 0) ? t : isNaN(fee) ? f : null;
-      if (bad) { $('feeErr').textContent = SERVICES[s.dataset.type] + ': fill in both amounts for each range.'; bad.focus(); return; }
-      if (l.some(x => x.to === to)) { $('feeErr').textContent = SERVICES[s.dataset.type] + ': two ranges both end at ' + rand(to) + '.'; t.focus(); return; }
+      const to = cents(t.value), v = cents(f.value), fee = s.dataset.type === 'cashback' ? v : v - to, bad = !(to > 0) ? t : isNaN(v) ? f : null;
+      if (bad) { $('feeErr').textContent = SERVICES[s.dataset.type] + ': fill in both amounts in each row.'; bad.focus(); return; }
+      if (fee < 0) { $('feeErr').textContent = svcName({ type: s.dataset.type, amount: to }) + ' is priced below its own value.'; f.focus(); return; }
+      if (l.some(x => x.to === to)) { $('feeErr').textContent = SERVICES[s.dataset.type] + ': ' + short(to) + ' is there twice.'; t.focus(); return; }
       l.push({ to, fee });
     }
     next[s.dataset.type] = l.sort((a, b) => a.to - b.to);
   }
   const before = fees;
-  if (putFees(next)) { showList(); pMessage('Service fees saved', () => { putFees(before || startFees()); pMessage('Change undone'); }); }
+  if (putFees(next)) { showList(); pMessage('Service prices saved', () => { putFees(before || startFees()); pMessage('Change undone'); }); }
 };
 
 // ---- Bottle deposits ----
